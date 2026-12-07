@@ -28,6 +28,7 @@ const ICONS = {
   user: '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
   copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
   dot: '<circle cx="12" cy="12" r="4" fill="currentColor"/>',
+  users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
   flag: '<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><path d="M4 22v-7"/>',
 };
 const icon = (name, cls = 'w-4 h-4') =>
@@ -98,7 +99,18 @@ const chainEnd = (memberId, day) => {
 // 반드시 지킬 마감: 12/13까지의 마감·인계. 12/14 발표 당일 업무는 일정 자체라 표시하지 않음
 const isHard = (t) => t.day < DAYS.length - 1 && (t.track === 'deadline' || !!(t.handoffTo || t.handoffLabel));
 const hardLabel = (t) => (t.track === 'deadline' ? '마감' : '인계 마감');
-const chainCritical = (memberId, day) => { const e = chainEnd(memberId, day); return !!e && isHard(e); };
+// 같은 날 같은 작업 흐름을 맡은 다른 사람 = 긴밀히 협의해야 하는 사람
+const collaborators = (memberId, day) => {
+  const t = (MEMBER_TASKS[memberId] || []).find((x) => x.day === day);
+  if (!t) return [];
+  return Object.keys(MEMBER_TASKS).filter((id) => id !== memberId && MEMBER_TASKS[id].some((x) => x.day === day && x.stream === t.stream));
+};
+// 체인 끝이 마감이거나, 그날 같은 흐름의 협업자가 마감을 지고 있으면 핵심 업무
+const chainCritical = (memberId, day) => {
+  const e = chainEnd(memberId, day);
+  if (!e) return false;
+  return isHard(e) || collaborators(memberId, e.day).some((id) => isHard(MEMBER_TASKS[id].find((x) => x.day === e.day)));
+};
 const isLinkedFromPrev = (memberId, day) => !!(MEMBER_TASKS[memberId] || []).find((x) => x.day === day - 1 && x.link);
 
 // ============================================================================
@@ -457,6 +469,9 @@ function taskCard(memberId, t, { compact = false, focusable = false } = {}) {
     const end = chainEnd(memberId, t.day);
     chain = `<span class="chain-end inline-flex items-center gap-1" title="${esc(end.text)}까지 이어지는 업무">${icon('arrow', 'w-3 h-3')}${DAYS[end.day].label.split(' ')[0]}${end.day === DAYS.length - 1 ? ' 발표' : isHard(end) ? ` ${hardLabel(end)}` : ''}</span>`;
   }
+  const co = t.day < DAYS.length - 1 ? collaborators(memberId, t.day) : [];
+  const together = co.length
+    ? `<span class="inline-flex items-center gap-1 text-[var(--text-2)]" title="함께 협의: ${esc(co.map(memberName).join(', '))}">${icon('users', 'w-3 h-3')}함께 ${co.length === 1 ? esc(memberName(co[0])) : `${co.length}명`}</span>` : '';
   const from = inboundFrom(memberId, t.day);
   const inbound = from.length
     ? `<span class="inline-flex items-center gap-1 text-[var(--text-2)]" title="${esc(from.map(memberName).join(', '))}에게서 받는 인계">${icon('inbox', 'w-3 h-3')}${esc(from.length > 2 ? `${memberName(from[0])} 외 ${from.length - 1}명` : from.map(memberName).join(', '))}</span>` : '';
@@ -472,7 +487,7 @@ function taskCard(memberId, t, { compact = false, focusable = false } = {}) {
       <span class="task-meta">
         ${flag}
         <span class="inline-flex items-center gap-1.5">${trackDot(t.stream, 6)}${st.short}</span>
-        ${inbound}${chain || handoff}${doneBy}
+        ${together}${inbound}${chain || handoff}${doneBy}
       </span>
     </div>`;
 }
@@ -496,12 +511,15 @@ const inboundFrom = (memberId, day) => handoffEdges().filter((e) => e.to === mem
 function drawHandoffLinks(key = null) {
   const body = $('swimlane-body');
   if (!body) return;
-  body.querySelectorAll('.link-hl, .link-src, .link-dst').forEach((c) => c.classList.remove('link-hl', 'link-src', 'link-dst'));
+  body.querySelectorAll('.link-hl, .link-src, .link-dst, .link-co').forEach((c) => c.classList.remove('link-hl', 'link-src', 'link-dst', 'link-co'));
   if (!key) return;
   const [mid, dayStr] = key.split('-');
   const day = Number(dayStr);
   const edges = handoffEdges().filter((e) => (e.from === mid && e.day === day) || (e.to === mid && e.day + 1 === day));
-  if (!edges.length) return;
+  const co = day < DAYS.length - 1 ? collaborators(mid, day) : [];
+  if (!edges.length && !co.length) return;
+  co.forEach((id) => body.querySelector(`[data-cell="${id}-${day}"]`)?.classList.add('link-hl', 'link-co'));
+  if (co.length) body.querySelector(`[data-cell="${key}"]`)?.classList.add('link-hl');
   edges.forEach((e) => {
     body.querySelector(`[data-cell="${e.from}-${e.day}"]`)?.classList.add('link-hl', 'link-src');
     body.querySelector(`[data-cell="${e.to}-${e.day + 1}"]`)?.classList.add('link-hl', 'link-dst');
@@ -527,23 +545,53 @@ function drawHandoffArrows(set) {
   const box = body.getBoundingClientRect();
   svg.setAttribute('width', box.width);
   svg.setAttribute('height', box.height);
+  const rect = (key) => {
+    const el = body.querySelector(`[data-cell="${key}"] .task`);
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { l: r.left - box.left, r: r.right - box.left, t: r.top - box.top, b: r.bottom - box.top, cx: (r.left + r.right) / 2 - box.left, cy: (r.top + r.bottom) / 2 - box.top };
+  };
   const out = [];
+
+  // 1) 같은 날 협업: 위 카드 아래 가운데 → 아래 카드 위 가운데 (점선, 양끝 점)
+  DAYS.forEach((_, day) => {
+    if (day >= DAYS.length - 1) return;
+    // 화면에 보이는 그날 카드들을 위에서부터 나열하고, 바로 붙어 있는 같은 흐름 카드끼리만 잇는다 (다른 카드를 관통하지 않게)
+    const col = state.members.map((m) => {
+      const t = (MEMBER_TASKS[m.id] || []).find((x) => x.day === day);
+      const key = `${m.id}-${day}`;
+      return t && set.has(key) && body.querySelector(`[data-cell="${key}"] .task`) ? { key, stream: t.stream } : null;
+    }).filter(Boolean);
+    col.forEach((cur, i) => {
+      const next = col[i + 1];
+      if (!next || next.stream !== cur.stream) return;
+      {
+        const a = rect(cur.key), b = rect(next.key);
+        if (!a || !b) return;
+        const color = STREAMS[cur.stream].color;
+        out.push(`<path d="M${a.cx},${a.b} V${b.t}" stroke="${color}" stroke-width="2" stroke-dasharray="4 4" fill="none"/>
+          <circle cx="${a.cx}" cy="${a.b}" r="3.5" fill="${color}"/><circle cx="${b.cx}" cy="${b.t}" r="3.5" fill="${color}"/>`);
+      }
+    });
+  });
+
+  // 2) 인계: 보내는 카드 오른쪽 가운데 → 받는 카드 왼쪽 가운데 (날짜 사이 틈으로 꺾임, 화살촉)
+  const laneUse = {};
   handoffEdges().forEach((e) => {
     const sk = `${e.from}-${e.day}`, tk = `${e.to}-${e.day + 1}`;
     if (!set.has(sk) || !set.has(tk)) return;
-    const sc = body.querySelector(`[data-cell="${sk}"] .task`);
-    const tc = body.querySelector(`[data-cell="${tk}"] .task`);
-    if (!sc || !tc) return;
-    const sr = sc.getBoundingClientRect(), tr = tc.getBoundingClientRect();
-    const sx = sr.right - box.left, sy = sr.top - box.top + 28;
-    const tx = tr.left - box.left - 1, ty = tr.top - box.top + 28;
-    const gx = (sx + tx) / 2;
+    const a = rect(sk), b = rect(tk);
+    if (!a || !b) return;
+    const lane = `${e.day}:${e.from}`;
+    if (!(lane in laneUse)) laneUse[lane] = Object.keys(laneUse).filter((k) => k.startsWith(`${e.day}:`)).length;
+    const gx = (a.r + b.l) / 2 + [0, -3, 3, -6, 6][laneUse[lane] % 5];
+    const sx = a.r, sy = a.cy, tx = b.l, ty = b.cy;
     const color = STREAMS[e.stream].color;
-    const dy = ty - sy;
-    const r = Math.min(4, Math.abs(dy) / 2, (gx - sx));
+    const dy = ty - sy, sg = Math.sign(dy);
+    const r = Math.min(4, Math.abs(dy) / 2, Math.max(gx - sx, 0));
     const d = Math.abs(dy) < 1
       ? `M${sx},${sy} H${tx - 8}`
-      : `M${sx},${sy} H${gx - r} Q${gx},${sy} ${gx},${sy + Math.sign(dy) * r} V${ty - Math.sign(dy) * r} Q${gx},${ty} ${gx + r},${ty} H${tx - 8}`;
+      : `M${sx},${sy} H${gx - r} Q${gx},${sy} ${gx},${sy + sg * r} V${ty - sg * r} Q${gx},${ty} ${gx + r},${ty} H${tx - 8}`;
     out.push(`<path d="${d}" fill="none" stroke="${color}" stroke-width="2.5" stroke-linejoin="round"/>
       <circle cx="${sx}" cy="${sy}" r="3.5" fill="${color}"/>
       <path d="M${tx - 9},${ty - 6} L${tx},${ty} L${tx - 9},${ty + 6} Z" fill="${color}"/>`);
@@ -583,6 +631,7 @@ function focusSet(key) {
   const [mid, dayStr] = key.split('-');
   const days = chainDays(mid, Number(dayStr));
   const set = new Set(days.map((d) => `${mid}-${d}`));
+  days.forEach((d) => { if (d < DAYS.length - 1) collaborators(mid, d).forEach((id) => set.add(`${id}-${d}`)); });
   handoffEdges().forEach((e) => {
     if (e.from === mid && days.includes(e.day)) set.add(`${e.to}-${e.day + 1}`);
     if (e.to === mid && days.includes(e.day + 1)) set.add(`${e.from}-${e.day}`);
