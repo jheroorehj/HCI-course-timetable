@@ -9,6 +9,7 @@ export const TABLES = {
   items:    { key: 'id' },
   comments: { key: 'id' },
   activity: { key: 'id' },
+  task_edits: { key: 'id' },
 };
 
 export const BUCKET = 'deliverables';

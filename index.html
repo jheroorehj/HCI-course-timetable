@@ -203,6 +203,13 @@
     #swimlane-body .tl-cell { display: flex; align-items: center; justify-content: center; padding: 10px 4px; }
     details > summary::-webkit-details-marker { display: none; }
     #lib-list > li { border-bottom: 1px solid var(--line); }
+    /* 추가 요청 표시: 기본 업무 타일 옆 +N, 기본 업무가 없는 날은 점선 타일 */
+    .req-badge { position: absolute; left: calc(50% + 14px); top: calc(50% - 30px); z-index: 2; min-width: 22px; height: 20px; padding: 0 5px;
+      display: inline-grid; place-items: center; border-radius: 999px; font-size: 11px; font-weight: 700; color: #fff; background: var(--text); cursor: pointer;
+      box-shadow: 0 0 0 2px var(--card); }
+    .req-badge.is-done { background: #b8b5ad; }
+    .task.tile.tile-req { background: var(--card) !important; border: 1.5px dashed var(--line-strong) !important; color: var(--text-2); font-size: 13px; font-weight: 700; }
+    .task.tile.tile-req.is-done { color: var(--text-3); }
     .row-card .task.tile, details summary .task.tile { margin: 0; flex: none; }
     /* 표 본문: 격자선 없이, 묶음(캡슐) + 회색 둥근 카드 */
     #swimlane-body .tl-cell { border-right: 0; padding: 10px 6px; background-image: none; }
@@ -400,6 +407,7 @@
         </div>
         <div class="flex items-center gap-2 no-print">
           <span id="active-filter-summary" class="tag hidden"></span>
+          <button type="button" data-action="open-req" class="btn btn-secondary btn-sm">요청 보내기</button>
           <button id="reset-checks-btn" type="button" class="btn btn-ghost btn-sm hidden">체크 초기화</button>
         </div>
       </div>
@@ -532,6 +540,37 @@
       <div class="px-6 py-4 border-t border-[var(--line)] flex items-center justify-end gap-2">
         <button type="button" id="team-cancel" class="btn btn-ghost">취소</button>
         <button type="submit" class="btn btn-primary">저장</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- 추가 일정·요청 보내기 -->
+  <div id="req-modal" class="fixed inset-0 z-[60] hidden items-center justify-center p-4 backdrop open" role="dialog" aria-modal="true" aria-labelledby="req-modal-title">
+    <form id="req-form" class="modal-card w-full max-w-lg max-h-[92vh] overflow-y-auto" novalidate>
+      <div class="px-6 py-5 border-b border-[var(--line)] flex items-start justify-between gap-3">
+        <div>
+          <h2 id="req-modal-title" class="text-[18px] font-bold">요청 보내기</h2>
+          <p class="mt-1 text-[13px] t-2">받는 사람의 할 일에 추가되고, 타임테이블 해당 날짜에 +로 표시됩니다.</p>
+        </div>
+        <button type="button" data-action="close-req" class="btn btn-ghost btn-icon shrink-0" aria-label="닫기">
+          <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+      <div class="px-6 py-5 space-y-4">
+        <div class="grid grid-cols-2 gap-3">
+          <div><label for="req-member" class="field-label">받는 사람</label><select id="req-member" name="member" class="select"></select></div>
+          <div><label for="req-day" class="field-label">날짜</label><select id="req-day" name="day" class="select"></select></div>
+        </div>
+        <div><label for="req-text" class="field-label">요청 내용</label><input id="req-text" name="text" class="input" maxlength="120" placeholder="예) 엔딩 컷 2개 추가 촬영" required /></div>
+        <div><label for="req-steps" class="field-label">자세한 설명 <span class="hint">선택</span></label><textarea id="req-steps" name="steps" rows="3" maxlength="1000" class="textarea" placeholder="필요한 이유, 참고 링크 등"></textarea></div>
+        <div class="space-y-2">
+          <label class="flex items-center gap-2 text-[14px]"><input type="checkbox" class="task-checkbox" name="hard" /> 반드시 지킬 마감</label>
+          <input name="due" class="input" maxlength="40" placeholder="마감 시각 (예: 12/10 (목) 밤)" />
+        </div>
+      </div>
+      <div class="px-6 py-4 border-t border-[var(--line)] flex justify-end gap-2">
+        <button type="button" data-action="close-req" class="btn btn-ghost">취소</button>
+        <button type="submit" class="btn btn-primary">보내기</button>
       </div>
     </form>
   </div>

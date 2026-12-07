@@ -9,7 +9,10 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const brk = (s) => esc(s).replace(/([·\/])/g, '$1\u200b');
 const safeUrl = (u) => (/^https?:\/\//i.test(String(u || '').trim()) ? String(u).trim() : null);
 const MAX_UPLOAD_MB = 50;
-const TOTAL_TASKS = Object.values(MEMBER_TASKS).reduce((n, t) => n + t.length, 0);
+// 기본 일정(data.js) 원본. 팀장 수정(task_edits)은 이 원본 위에 덧씌워 MEMBER_TASKS/TASK_DETAILS를 다시 만든다
+const BASE_TASKS = JSON.parse(JSON.stringify(MEMBER_TASKS));
+const BASE_DETAILS = JSON.parse(JSON.stringify(TASK_DETAILS));
+const totalTasks = () => Object.values(MEMBER_TASKS).reduce((n, t) => n + t.length, 0);
 
 // Lucide-style inline SVG icons (no emoji as icons)
 const ICONS = {
@@ -77,7 +80,11 @@ const state = {
   filterTrack: null,
   filterMember: null,
   focusCell: null,
-  myPanel: false,   // 카드를 눌러 관련 업무만 보는 중인 'm0-2' 형태의 키
+  myPanel: false,
+  requests: [],      // 추가 요청 (task_edits kind=request)
+  overrides: {},     // 팀장 수정 (task_edits kind=override)
+  editsReady: true,  // task_edits 테이블 사용 가능 여부
+  editing: null,     // 상세 패널에서 수정 중인 업무 키   // 카드를 눌러 관련 업무만 보는 중인 'm0-2' 형태의 키
   mobileDay: Math.min(Math.max(todayIndex(), 0), DAYS.length - 1),
   libFilter: 'all',
   openStep: null,
@@ -140,6 +147,9 @@ async function loadTable(table) {
       break;
     case 'activity':
       state.activity = rows;
+      break;
+    case 'task_edits':
+      applyEdits(rows);
       break;
   }
 }
@@ -326,8 +336,9 @@ function renderHeader() {
   }
 
   const done = Object.entries(MEMBER_TASKS).reduce((n, [id, ts]) => n + ts.filter((t) => isDone(`${id}_d${t.day}`)).length, 0); // 지금 있는 업무만 센다
-  const pct = Math.round((done / TOTAL_TASKS) * 100);
-  $('progress-count').textContent = `${done} / ${TOTAL_TASKS} 작업 완료`;
+  const total = totalTasks();
+  const pct = total ? Math.round((done / total) * 100) : 0;
+  $('progress-count').textContent = `${done} / ${total} 작업 완료`;
   $('progress-percent').textContent = `${pct}%`;
   $('progress-bar').style.width = `${pct}%`;
   $('progress-track').setAttribute('aria-valuenow', pct);
@@ -380,6 +391,7 @@ function renderMe() {
   const next = tasks.find((t) => t.day === focusDay + 1);
   const overdue = tasks.filter((t) => t.day < focusDay && !isDone(`${state.me}_d${t.day}`));
   const incoming = HANDOFFS.filter((h) => h.to.includes(state.me) && hoStatus(h.step) !== 'received');
+  const myReqs = state.requests.filter((r) => r.member === state.me).sort((a, b) => a.day - b.day);
   const outgoing = HANDOFFS.filter((h) => h.from.includes(state.me) && hoStatus(h.step) === 'waiting');
 
   const taskRow = (t, tag) => {
@@ -422,14 +434,20 @@ function renderMe() {
       <button type="button" data-action="team" class="btn btn-secondary btn-sm shrink-0">팀 구성</button>
     </div>` : '';
 
+  const reqBlock = myReqs.length ? `
+    <div class="mt-8">
+      <h3 class="flex items-baseline gap-2 text-[14px] font-bold mb-1">요청받은 일<span class="mono text-[12px] font-normal t-3">${myReqs.filter((r) => !reqDone(r)).length}</span></h3>
+      <ul class="divide-y divide-[var(--line)]">${myReqs.map((r) => requestRow(r)).join('')}</ul>
+    </div>` : '';
   body.innerHTML = leaderNudge + `
+    <div class="flex justify-end -mt-2 mb-4"><button type="button" data-action="open-req" class="btn btn-secondary btn-sm">${icon('send', 'w-3.5 h-3.5')}요청 보내기</button></div>
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 lg:gap-8">
       ${col('내 작업', null,
         [today && taskRow(today, dayInRange ? '오늘' : '해당일'), ...overdue.map((t) => taskRow(t, '밀린 작업')), next && taskRow(next, '내일')].filter(Boolean).join(''),
         '예정된 작업이 없습니다')}
       ${col('받을 인계', incoming.length, incoming.map((h) => hoRow(h, 'in')).join(''), '받을 인계를 모두 확인했습니다')}
       ${col('넘길 인계', outgoing.length, outgoing.map((h) => hoRow(h, 'out')).join(''), '넘길 인계를 모두 전달했습니다')}
-    </div>`;
+    </div>${reqBlock}`;
 }
 
 // ============================================================================
@@ -722,9 +740,17 @@ function showTip(card) {
   const tip = $('tip');
   const [mid, d] = card.dataset.focus.split('-');
   const t = taskOf(mid, Number(d));
-  if (!t || !tip) return;
-  const info = taskInfo(mid, t);
+  if (!tip) return;
+  const reqs = requestsFor(mid, Number(d));
+  if (!t) {
+    if (!reqs.length) return;
+    tip.innerHTML = `<p class="text-[12px] text-white/70">${esc(memberName(mid))} · ${DAYS[Number(d)].label} · 추가 요청</p>
+      <ul class="mt-1 space-y-1 text-[13px]">${reqs.map((r) => `<li>${reqDone(r) ? '✓ ' : '· '}${esc(r.text)} <span class="text-white/60">(${esc(memberName(r.from_member))})</span></li>`).join('')}</ul>
+      <p class="mt-2 text-[12px] text-white/60">눌러서 상세 보기</p>`;
+  }
+  const info = t ? taskInfo(mid, t) : null;
   const names = (ids) => ids.map(memberName).join(', ');
+  if (t) {
   tip.innerHTML = `
     <p class="flex items-center gap-1.5 text-[12px] text-white/70"><span class="dot" style="background:${info.stream.color}"></span>${esc(info.stream.name)} · ${esc(memberName(mid))} · ${DAYS[t.day].label}</p>
     <p class="mt-1 text-[14px] font-medium leading-snug">${esc(t.text)}</p>
@@ -733,8 +759,10 @@ function showTip(card) {
       ${info.co.length ? `<dt class="text-white/60">함께</dt><dd>${esc(names(info.co))}</dd>` : ''}
       ${info.fromIds.length ? `<dt class="text-white/60">받음</dt><dd>${esc(names(info.fromIds))}</dd>` : ''}
       ${info.toIds.length ? `<dt class="text-white/60">넘김</dt><dd>${esc(t.handoffLabel || names(info.toIds))}</dd>` : ''}
+      ${reqs.length ? `<dt class="text-white/60">요청</dt><dd>추가 요청 ${reqs.length}건</dd>` : ''}
     </dl>
     <p class="mt-2 text-[12px] text-white/60">눌러서 상세 보기</p>`;
+  }
   tip.classList.remove('hidden');
   const r = card.getBoundingClientRect();
   const tw = tip.offsetWidth, th = tip.offsetHeight;
@@ -824,21 +852,213 @@ function renderTaskPanel() {
     return;
   }
   const [mid, dStr] = (state.focusCell || '').split('-');
-  const t = state.focusCell ? taskOf(mid, Number(dStr)) : null; // 누구의 타일이든 상세를 보여준다
-  if (!t) { panel.classList.add('hidden'); return; }
-  const info = taskInfo(mid, t);
-  panel.dataset.side = t.day >= 4 ? 'left' : 'right';
+  const day = Number(dStr);
+  const t = state.focusCell ? taskOf(mid, day) : null; // 누구의 타일이든 상세를 보여준다
+  const reqs = state.focusCell ? requestsFor(mid, day) : [];
+  if (!t && !reqs.length) { panel.classList.add('hidden'); return; }
+  const info = t ? taskInfo(mid, t) : null;
+  const editing = t && state.editing === state.focusCell && canEditTasks();
+  panel.dataset.side = day >= 4 ? 'left' : 'right';
   panel.classList.remove('hidden');
+  const reqSection = `<section class="px-5 py-4 border-t border-[var(--line)]">
+      <div class="flex items-center justify-between gap-2"><h3 class="text-[14px] font-bold">추가 요청 <span class="mono text-[12px] font-normal t-3">${reqs.length}</span></h3>
+        <button type="button" data-action="open-req" data-member="${mid}" data-day="${day}" class="btn btn-secondary btn-sm">${icon('send', 'w-3.5 h-3.5')}요청 보내기</button></div>
+      ${reqs.length ? `<ul class="divide-y divide-[var(--line)] mt-1">${reqs.map((r) => requestRow(r)).join('')}</ul>` : '<p class="text-[13px] t-3 mt-2">이 날 추가된 요청이 없습니다.</p>'}
+    </section>`;
   panel.innerHTML = `
     <div class="sticky top-0 z-10 bg-[var(--card)] px-5 pt-5 pb-4 border-b border-[var(--line)] flex items-start justify-between gap-3">
       <div class="min-w-0">
-        <p class="flex items-center gap-1.5 text-[12px] t-3"><span class="dot" style="background:${info.stream.color}"></span>${esc(info.stream.name)} · ${esc(memberName(mid))} · ${DAYS[t.day].label}</p>
-        <h2 id="task-panel-title" class="mt-1 text-[18px] font-bold leading-snug">${esc(t.text)}</h2>
-        <p class="mt-1 text-[13px] t-3">${esc(getMember(mid)?.role || '')}</p>
+        <p class="flex items-center gap-1.5 text-[12px] t-3">${info ? `<span class="dot" style="background:${info.stream.color}"></span>${esc(info.stream.name)} · ` : ''}${esc(memberName(mid))} · ${DAYS[day].label}</p>
+        <h2 id="task-panel-title" class="mt-1 text-[18px] font-bold leading-snug">${t ? esc(t.text) : '추가 요청'}</h2>
+        <p class="mt-1 text-[13px] t-3">${esc(getMember(mid)?.role || '')}${t && state.overrides[state.focusCell] ? ` · 팀장 수정됨` : ''}</p>
       </div>
-      <button type="button" data-action="clear-focus" class="btn btn-ghost btn-icon shrink-0" aria-label="상세 닫기">${icon('x', 'w-[18px] h-[18px]')}</button>
+      <div class="flex items-center gap-1 shrink-0">
+        ${t && canEditTasks() && !editing ? `<button type="button" data-action="edit-task" class="btn btn-secondary btn-sm">수정</button>` : ''}
+        <button type="button" data-action="clear-focus" class="btn btn-ghost btn-icon" aria-label="상세 닫기">${icon('x', 'w-[18px] h-[18px]')}</button>
+      </div>
     </div>
-    ${taskDetailHTML(mid, t)}`;
+    ${t ? (editing ? taskEditFormHTML(mid, t) : taskDetailHTML(mid, t)) : ''}
+    ${editing ? '' : reqSection}`;
+}
+
+// ---------------------------------------------------------------------------
+// 팀장 업무 수정 · 추가 요청 (Supabase task_edits 테이블)
+//   kind 'override' : id = '멤버-일차'. 기본 업무의 내용·흐름·마감·해야 할 일을 바꾸거나 숨김
+//   kind 'request'  : id = uuid. 받는 사람(member)·날짜(day)에 추가되는 일. 완료는 checks 'req:<id>'
+// ---------------------------------------------------------------------------
+function applyEdits(rows) {
+  state.requests = rows.filter((r) => r.kind === 'request').sort((a, b) => (a.created_at || '').localeCompare(b.created_at || ''));
+  const ov = Object.fromEntries(rows.filter((r) => r.kind === 'override').map((r) => [r.id, r]));
+  state.overrides = ov;
+  Object.keys(BASE_TASKS).forEach((id) => {
+    MEMBER_TASKS[id] = BASE_TASKS[id].map((t) => {
+      const o = ov[`${id}-${t.day}`];
+      if (!o) return { ...t };
+      if (o.hidden) return null;
+      const track = o.hard === true ? 'deadline' : o.hard === false && t.track === 'deadline' ? 'plan' : t.track;
+      return { ...t, text: o.text || t.text, stream: STREAMS[o.stream] ? o.stream : t.stream, track };
+    }).filter(Boolean);
+  });
+  Object.keys(TASK_DETAILS).forEach((k) => delete TASK_DETAILS[k]);
+  Object.entries(BASE_DETAILS).forEach(([k, v]) => { TASK_DETAILS[k] = { ...v, do: [...v.do] }; });
+  Object.values(ov).forEach((o) => {
+    if (o.hidden) return;
+    const cur = TASK_DETAILS[o.id] || { do: [] };
+    TASK_DETAILS[o.id] = {
+      ...cur,
+      do: o.steps ? o.steps.split('\n').map((x) => x.trim()).filter(Boolean) : cur.do,
+      ...(o.due ? { due: o.due } : {}),
+    };
+  });
+}
+
+const requestsFor = (mid, day) => state.requests.filter((r) => r.member === mid && r.day === day);
+const reqDone = (r) => isDone(`req:${r.id}`);
+const canEditTasks = () => isLeader();
+const canDeleteRequest = (r) => isLeader() || r.from_member === state.me;
+
+function editsGuard() {
+  if (state.editsReady) return true;
+  toast('공유 서버에 업무 수정·요청 저장소가 아직 없습니다. 팀장이 Supabase에서 supabase/task_edits.sql을 실행하면 됩니다.', 6000);
+  return false;
+}
+
+async function saveOverride(key, fields) {
+  if (!requireMe() || !canEditTasks() || !editsGuard()) return false;
+  const [member, d] = key.split('-');
+  const row = { id: key, kind: 'override', member, day: Number(d), hidden: false, by: meName(), updated_at: new Date().toISOString(), ...fields };
+  try {
+    await state.store.upsert('task_edits', row);
+    await loadTable('task_edits');
+    renderAll();
+    log(`업무 수정 · ${memberName(member)} / ${DAYS[Number(d)].label} "${row.text || ''}"`);
+    toast('업무를 수정했습니다. 팀원 화면에도 바로 반영됩니다.');
+    return true;
+  } catch (e) { toast(`저장 실패: ${e.message}`); return false; }
+}
+
+async function resetOverride(key) {
+  if (!canEditTasks() || !editsGuard()) return;
+  try {
+    await state.store.remove('task_edits', key);
+    await loadTable('task_edits');
+    state.editing = null;
+    renderAll();
+    toast('원래 업무로 되돌렸습니다.');
+  } catch (e) { toast(`되돌리기 실패: ${e.message}`); }
+}
+
+async function sendRequest(fields) {
+  if (!requireMe() || !editsGuard()) return false;
+  const row = { kind: 'request', from_member: state.me, by: meName(), updated_at: new Date().toISOString(), hidden: false, ...fields };
+  try {
+    await state.store.insert('task_edits', { id: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())), ...row });
+    await loadTable('task_edits');
+    renderAll();
+    log(`요청 · ${memberName(row.member)} / ${DAYS[row.day].label} "${row.text}"`);
+    toast(`${memberName(row.member)}님 할 일에 추가했습니다.`);
+    return true;
+  } catch (e) { toast(`보내기 실패: ${e.message}`); return false; }
+}
+
+async function deleteRequest(id) {
+  const r = state.requests.find((x) => x.id === id);
+  if (!r || !canDeleteRequest(r) || !editsGuard()) return;
+  if (!confirm(`"${r.text}" 요청을 삭제할까요?`)) return;
+  try {
+    await state.store.remove('task_edits', id);
+    await loadTable('task_edits');
+    renderAll();
+    log(`요청 삭제 · ${memberName(r.member)} / "${r.text}"`);
+  } catch (e) { toast(`삭제 실패: ${e.message}`); }
+}
+
+async function toggleRequest(id, done) {
+  if (!requireMe()) { renderAll(); return; }
+  const taskId = `req:${id}`;
+  const prev = state.checks[taskId];
+  const row = { task_id: taskId, done, by: meName(), at: new Date().toISOString() };
+  state.checks[taskId] = row;
+  renderAll();
+  try {
+    await state.store.upsert('checks', row);
+    const r = state.requests.find((x) => x.id === id);
+    log(`${done ? '완료' : '완료 취소'} · 요청 "${r?.text || ''}"`);
+  } catch (e) {
+    if (prev) state.checks[taskId] = prev; else delete state.checks[taskId];
+    renderAll();
+    toast(`저장 실패: ${e.message}`);
+  }
+}
+
+// 요청 한 줄 (상세 패널·내 할 일 공통)
+function requestRow(r, { showWho = false } = {}) {
+  const done = reqDone(r);
+  const late = !done && r.day < todayIndex();
+  return `<li class="py-2.5 flex items-start gap-3">
+    <label class="check-hit" title="${done ? '완료 취소' : '완료로 표시'}"><input type="checkbox" class="task-checkbox req-checkbox !m-0" data-req="${esc(r.id)}" ${done ? 'checked' : ''} aria-label="${esc(r.text)} 완료" /></label>
+    <div class="min-w-0 flex-1">
+      <p class="text-[12px] t-3">${showWho ? `${esc(memberName(r.member))} · ` : ''}${DAYS[r.day].label} · ${esc(memberName(r.from_member))}의 요청</p>
+      <p class="text-[14px] leading-snug mt-0.5 ${done ? 'line-through t-3' : ''}">${esc(r.text)}</p>
+      ${r.steps ? `<p class="text-[13px] t-2 mt-1 whitespace-pre-wrap">${esc(r.steps)}</p>` : ''}
+      ${r.hard ? `<span class="hard-tag mt-1.5 ${late ? 'is-late' : ''}">${icon('flag', 'w-3 h-3')}${late ? '마감 지남' : `마감 · ${esc(r.due || DAYS[r.day].label)}`}</span>` : ''}
+    </div>
+    ${canDeleteRequest(r) ? `<button type="button" data-del-req="${esc(r.id)}" class="btn btn-danger-ghost btn-icon shrink-0" aria-label="요청 삭제">${icon('trash')}</button>` : ''}
+  </li>`;
+}
+
+// 팀장 수정 폼 (상세 패널 안)
+function taskEditFormHTML(mid, t) {
+  const key = `${mid}-${t.day}`;
+  const o = state.overrides[key];
+  const handoff = !!(t.handoffTo || t.handoffLabel);
+  const detail = TASK_DETAILS[key] || { do: [] };
+  return `<form id="edit-form" data-key="${key}" class="px-5 py-4 space-y-4" novalidate>
+    <div>
+      <label for="ed-text" class="field-label">업무 내용</label>
+      <input id="ed-text" name="text" class="input" maxlength="120" value="${esc(t.text)}" required />
+    </div>
+    <div>
+      <label for="ed-stream" class="field-label">작업 흐름</label>
+      <select id="ed-stream" name="stream" class="select">${Object.values(STREAMS).map((st) => `<option value="${st.id}" ${st.id === t.stream ? 'selected' : ''}>${st.name}</option>`).join('')}</select>
+    </div>
+    <div class="space-y-2">
+      <label class="flex items-center gap-2 text-[14px]"><input type="checkbox" class="task-checkbox" name="hard" ${t.track === 'deadline' ? 'checked' : ''} ${handoff ? 'disabled' : ''} /> 반드시 지킬 마감</label>
+      ${handoff ? '<p class="text-[12px] t-3">인계가 있는 업무라 항상 마감으로 표시됩니다.</p>' : ''}
+      <input name="due" class="input" maxlength="40" placeholder="마감 시각 (예: 12/10 (목) 밤)" value="${esc(o?.due || detail.due || '')}" />
+    </div>
+    <div>
+      <label for="ed-steps" class="field-label">해야 할 일 <span class="hint">한 줄에 하나씩</span></label>
+      <textarea id="ed-steps" name="steps" rows="5" class="textarea" maxlength="1000">${esc(detail.do.join('\n'))}</textarea>
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+      <button type="submit" class="btn btn-primary">저장</button>
+      <button type="button" data-action="cancel-edit" class="btn btn-ghost">취소</button>
+      <span class="flex-1"></span>
+      ${o ? `<button type="button" data-action="reset-task" data-key="${key}" class="btn btn-ghost btn-sm">원래대로</button>` : ''}
+      <button type="button" data-action="hide-task" data-key="${key}" class="btn btn-danger-ghost btn-sm">이 업무 숨기기</button>
+    </div>
+  </form>`;
+}
+
+// 요청 보내기 모달
+function openRequestModal({ member = null, day = null } = {}) {
+  if (!requireMe()) return;
+  state.lastFocus = document.activeElement;
+  const ti = Math.min(Math.max(todayIndex(), 0), DAYS.length - 1);
+  $('req-member').innerHTML = state.members.map((m) => `<option value="${m.id}" ${m.id === (member || '') ? 'selected' : ''}>${esc(memberName(m.id))}${m.id === state.me ? ' (나)' : ''}</option>`).join('');
+  $('req-day').innerHTML = DAYS.map((d, i) => `<option value="${i}" ${i === (day ?? ti) ? 'selected' : ''}>${d.label}</option>`).join('');
+  $('req-form').reset();
+  if (member) $('req-member').value = member;
+  $('req-day').value = String(day ?? ti);
+  const modal = $('req-modal');
+  modal.classList.remove('hidden'); modal.classList.add('flex');
+  setTimeout(() => $('req-text').focus(), 30);
+}
+function closeRequestModal() {
+  const modal = $('req-modal');
+  modal.classList.add('hidden'); modal.classList.remove('flex');
+  state.lastFocus?.focus?.();
 }
 
 function memberInfo(m, done, total) {
@@ -885,7 +1105,10 @@ function focusSet(key) {
 // 현재 보이는 카드 집합 (null = 전부)
 function visibleSet() {
   // 담당자를 골라 둔 상태에서는 타일을 눌러도 그 담당자의 작업만 보여준다
-  if (state.focusCell && !state.filterMember) return focusSet(state.focusCell);
+  if (state.focusCell && !state.filterMember) {
+    const [fm, fd] = state.focusCell.split('-');
+    return taskOf(fm, Number(fd)) ? focusSet(state.focusCell) : new Set([state.focusCell]);
+  }
   if (!state.filterTrack && !state.filterMember) return null;
   const set = new Set();
   state.members.forEach((m) => {
@@ -894,6 +1117,7 @@ function visibleSet() {
       if (state.filterTrack && state.filterTrack !== t.stream) return;
       set.add(`${m.id}-${t.day}`);
     });
+    if (!state.filterTrack) state.requests.filter((r) => r.member === m.id).forEach((r) => set.add(`${m.id}-${r.day}`));
   });
   return set;
 }
@@ -960,7 +1184,14 @@ function renderTimeline() {
           const t = tasks.find((x) => x.day === d);
           const key = `${m.id}-${d}`;
           const show = t && has(key);
-          out.push(`<div class="tl-cell ${show ? focusCls(d) : ''}" style="grid-row:1; grid-column:${d + 2}; ${show ? `--rail:${STREAMS[t.stream].color}` : ''}" ${show ? `data-cell="${key}"` : ''}>${show ? miniCard(m.id, t) : ''}</div>`);
+          const reqs = requestsFor(m.id, d);
+          const openReqs = reqs.filter((r) => !reqDone(r)).length;
+          const reqBadge = reqs.length && has(key)
+            ? (show
+              ? `<span class="req-badge ${openReqs ? '' : 'is-done'}" data-focus="${key}" title="추가 요청 ${reqs.length}건">+${reqs.length}</span>`
+              : `<div class="task tile tile-req ${openReqs ? '' : 'is-done'}" data-focus="${key}" tabindex="0" role="button" aria-label="${esc(memberName(m.id))} ${DAYS[d].label} 추가 요청 ${reqs.length}건">+${reqs.length}</div>`)
+            : '';
+          out.push(`<div class="tl-cell ${show || reqBadge ? focusCls(d) : ''}" style="grid-row:1; grid-column:${d + 2}; ${show ? `--rail:${STREAMS[t.stream].color}` : ''}" ${show ? `data-cell="${key}"` : ''}>${show ? miniCard(m.id, t) : ''}${reqBadge}</div>`);
         });
         return out.join('');
       })()}
@@ -1347,7 +1578,8 @@ function setSyncStatus(status) {
 function bindEvents() {
   document.addEventListener('change', (e) => {
     const t = e.target;
-    if (t.matches('.task-checkbox')) {
+    if (t.matches('.req-checkbox')) { toggleRequest(t.dataset.req, t.checked); return; }
+    if (t.matches('.task-checkbox') && t.dataset.taskMember) {
       const memberId = t.dataset.taskMember;
       const task = MEMBER_TASKS[memberId].find((x) => x.day === Number(t.dataset.taskDay));
       toggleCheck(memberId, task, t.checked);
@@ -1356,7 +1588,8 @@ function bindEvents() {
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      if (!$('team-modal').classList.contains('hidden')) closeTeamModal();
+      if (!$('req-modal').classList.contains('hidden')) closeRequestModal();
+      else if (!$('team-modal').classList.contains('hidden')) closeTeamModal();
       else if (!$('me-modal').classList.contains('hidden')) { if (state.me || state.guest) closeMeModal(); }
       else if (state.openStep) closeDrawer();
       else if (state.myPanel) { state.myPanel = false; renderAll(); }
@@ -1372,7 +1605,7 @@ function bindEvents() {
       $('drawer-comment-form').requestSubmit();
     }
     // Focus trap inside the top-most open dialog
-    const trap = ['team-modal', 'me-modal'].map($).find((m) => !m.classList.contains('hidden')) || (state.openStep ? $('drawer') : null);
+    const trap = ['req-modal', 'team-modal', 'me-modal'].map($).find((m) => !m.classList.contains('hidden')) || (state.openStep ? $('drawer') : null);
     if (e.key === 'Tab' && trap) {
       const f = [...trap.querySelectorAll('button, a[href], input, select, textarea')].filter((x) => !x.disabled && x.offsetParent !== null);
       if (!f.length) return;
@@ -1393,7 +1626,7 @@ function bindEvents() {
         return;
       }
     }
-    const el = e.target.closest('[data-filter-track],[data-filter-member],[data-mobile-day],[data-open-step],[data-set-status],[data-delete-item],[data-set-me],[data-lib-filter],[data-copy-link],[data-action],#drawer-close,#drawer-backdrop,#me-btn,#me-modal-close,#reset-checks-btn,#team-btn,#team-modal-close,#team-cancel');
+    const el = e.target.closest('[data-filter-track],[data-filter-member],[data-mobile-day],[data-open-step],[data-set-status],[data-delete-item],[data-set-me],[data-lib-filter],[data-copy-link],[data-del-req],[data-action],#drawer-close,#drawer-backdrop,#me-btn,#me-modal-close,#reset-checks-btn,#team-btn,#team-modal-close,#team-cancel');
     if (!el) {
       if (e.target.id === 'me-modal' && (state.me || state.guest)) closeMeModal();
       if (e.target.id === 'team-modal') closeTeamModal();
@@ -1402,7 +1635,20 @@ function bindEvents() {
     const d = el.dataset;
     if ('filterTrack' in d) { state.focusCell = null; state.filterTrack = state.filterTrack === d.filterTrack ? null : (d.filterTrack || null); renderAll(); }
     else if ('filterMember' in d) { state.focusCell = null; state.filterMember = state.filterMember === d.filterMember ? null : (d.filterMember || null); renderAll(); }
-    else if (d.action === 'clear-focus') { state.focusCell = null; renderAll(); }
+    else if (d.action === 'clear-focus') { state.focusCell = null; state.editing = null; renderAll(); }
+    else if (d.action === 'edit-task') { if (editsGuard()) { state.editing = state.focusCell; renderAll(); } }
+    else if (d.action === 'cancel-edit') { state.editing = null; renderAll(); }
+    else if (d.action === 'reset-task') { if (confirm('팀장 수정 내용을 지우고 원래 업무로 되돌릴까요?')) resetOverride(d.key); }
+    else if (d.action === 'hide-task') {
+      if (confirm('이 업무를 타임테이블에서 숨길까요? (팀 전체에 적용, [원래대로]로 되돌릴 수 있음)')) {
+        const [hm, hd] = d.key.split('-');
+        const bt = BASE_TASKS[hm]?.find((x) => x.day === Number(hd));
+        saveOverride(d.key, { hidden: true, text: bt?.text || '' }).then((ok) => { if (ok) { state.editing = null; state.focusCell = null; renderAll(); } });
+      }
+    }
+    else if (d.action === 'open-req') openRequestModal({ member: d.member || null, day: d.day != null && d.day !== '' ? Number(d.day) : null });
+    else if (d.action === 'close-req') closeRequestModal();
+    else if ('delReq' in d) deleteRequest(d.delReq);
     else if (d.action === 'my-panel') { state.focusCell = null; state.myPanel = !state.myPanel; renderAll(); if (state.myPanel) $('task-panel').focus({ preventScroll: true }); }
     else if (d.action === 'close-panel') { state.myPanel = false; renderAll(); }
     else if ('mobileDay' in d) { state.mobileDay = Number(d.mobileDay); renderTimeline(); }
@@ -1435,6 +1681,30 @@ function bindEvents() {
     const form = e.target;
     e.preventDefault();
     const btn = form.querySelector('button[type="submit"]');
+    if (form.id === 'edit-form') {
+      const fd = new FormData(form);
+      const text = String(fd.get('text') || '').trim();
+      if (!text) { form.elements.text.focus(); toast('업무 내용을 입력해 주세요.'); return; }
+      const ok = await saveOverride(form.dataset.key, {
+        text, stream: fd.get('stream'), hard: form.elements.hard.disabled ? null : form.elements.hard.checked,
+        due: String(fd.get('due') || '').trim() || null, steps: String(fd.get('steps') || '').trim() || null,
+      });
+      if (ok) { state.editing = null; renderAll(); }
+      return;
+    }
+    if (form.id === 'req-form') {
+      const fd = new FormData(form);
+      const text = String(fd.get('text') || '').trim();
+      if (!text) { $('req-text').focus(); toast('요청 내용을 입력해 주세요.'); return; }
+      btn.disabled = true;
+      const ok = await sendRequest({
+        member: fd.get('member'), day: Number(fd.get('day')), text,
+        steps: String(fd.get('steps') || '').trim() || null, hard: !!fd.get('hard'), due: String(fd.get('due') || '').trim() || null,
+      });
+      btn.disabled = false;
+      if (ok) closeRequestModal();
+      return;
+    }
     if (form.id === 'team-form') {
       const rows = state.members.map((m) => ({
         id: m.id,
@@ -1491,7 +1761,11 @@ async function boot() {
   state.store.subscribe(scheduleReload);
 
   try {
-    await Promise.all(Object.keys(TABLES).map(loadTable));
+    await Promise.all(Object.keys(TABLES).map((t) => loadTable(t).catch((e) => {
+      if (t !== 'task_edits') throw e;
+      state.editsReady = false; // 테이블이 아직 없으면 수정·요청 기능만 잠시 막는다
+      console.warn('task_edits 테이블 없음: supabase/task_edits.sql 실행 필요', e);
+    })));
   } catch (e) {
     console.error(e);
     toast(`데이터를 불러오지 못했습니다: ${e.message}`, 5000);
