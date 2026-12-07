@@ -3,283 +3,441 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>DP #6 · 실행 타임라인 & 인계 보드</title>
-  <meta name="description" content="Design Project #6 팀 실행 타임라인, 작업물 교환 및 인계 보드" />
+  <title>DP #6 · 실행 타임라인과 인계 보드</title>
+  <meta name="description" content="Design Project #6 팀 실행 타임라인, 작업물 교환과 인계 보드" />
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
   <style>
+    /* ------------------------------------------------------------------
+       Design tokens — calm graphite ramp, one ink-blue accent.
+       Direction: 촬영 콜시트·제작 일정표 — 차분함, 정확함, 약간 따뜻함
+       (unslop by @heydamir, CC BY 4.0 · ui-ux-pro-max a11y rules)
+    ------------------------------------------------------------------ */
     :root {
-      /* Semantic tokens — IBM Carbon high-contrast (WCAG AA 4.5:1+ on white) */
-      --canvas: #F4F4F4;
-      --surface: #FFFFFF;
-      --ink: #111111;
-      --ink-muted: #4B5563;   /* gray-600: 7.5:1 on white */
-      --border: #D1D5DB;
-      --border-strong: #111111;
-      --focus: #0043CE;
-      --ok: #198038;
-      --info: #0043CE;
-      --danger: #DA1E28;
+      --bg: #f7f6f3;
+      --card: #ffffff;
+      --raised: #f0efea;
+      --line: rgba(25, 25, 24, 0.09);
+      --line-strong: rgba(25, 25, 24, 0.2);
+      --text: #191918;
+      --text-2: #52514e;
+      --text-3: #66645e;          /* muted, ≥4.5:1 on raised */
+
+      --accent: #2d4f9e;          /* ink blue, 8:1 on white */
+      --accent-hover: #233f80;
+      --accent-soft: #eef2fb;
+      --accent-wash: #f6f8fd;
+      --accent-ring: rgba(45, 79, 158, 0.22);
+
+      --ok: #2f6b3a;
+      --ok-soft: #dcece0;
+      --warn: #8a5a1f;
+      --warn-soft: #fbf4e8;
+      --danger: #b4443f;
+      --danger-soft: #fbeeed;
+
+      --r-control: 8px;
+      --r-card: 12px;
+      --r-panel: 16px;
+      --ease: cubic-bezier(0.22, 1, 0.36, 1);
+      --mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, monospace;
     }
+
     html { scroll-behavior: smooth; scroll-padding-top: 72px; }
+    @media (max-width: 767px) { html { scroll-padding-top: 112px; } }
     body {
       font-family: 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, system-ui, 'Noto Sans KR', sans-serif;
-      background: var(--canvas);
-      color: var(--ink);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 14px;
+      line-height: 1.6;
       -webkit-font-smoothing: antialiased;
       word-break: keep-all;
-      font-feature-settings: 'tnum';
+      overflow-wrap: anywhere;
     }
-    /* Visible keyboard focus on every control */
-    :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 2px; }
+    h1, h2, h3 { text-wrap: balance; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+    .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; letter-spacing: 0; }
+    .num { font-variant-numeric: tabular-nums; }
+    .t-2 { color: var(--text-2); }
+    .t-3 { color: var(--text-3); }
 
-    .scroll-x::-webkit-scrollbar { height: 8px; }
-    .scroll-x::-webkit-scrollbar-track { background: #E5E7EB; }
-    .scroll-x::-webkit-scrollbar-thumb { background: #111111; }
+    /* Layout surfaces */
+    .appbar { background: rgba(255,255,255,0.92); backdrop-filter: saturate(1.2) blur(8px); border-bottom: 1px solid var(--line); }
+    .panel { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-panel); }
+    .panel-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; padding: 20px 24px 16px; }
+    .panel-title { font-size: 18px; line-height: 1.35; font-weight: 700; }
+    .panel-desc { font-size: 13px; color: var(--text-3); margin-top: 2px; }
+    .rule { border-top: 1px solid var(--line); }
+    .well { background: var(--raised); border-radius: var(--r-card); }
 
-    /* Checkbox: 18px visual, whole card is the hit target */
+    /* Buttons */
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      height: 36px; padding: 0 14px; border-radius: var(--r-control);
+      font-size: 14px; font-weight: 500; line-height: 1; white-space: nowrap; cursor: pointer;
+      border: 1px solid transparent;
+      transition: background-color .15s var(--ease), border-color .15s var(--ease), color .15s var(--ease), transform .12s var(--ease);
+    }
+    .btn:active { transform: scale(0.98); }
+    .btn:disabled { opacity: .5; cursor: default; transform: none; }
+    .btn-lg { height: 44px; padding: 0 18px; font-size: 15px; }
+    .btn-sm { height: 32px; padding: 0 12px; font-size: 13px; }
+    .btn-primary { background: var(--text); color: #fff; }
+    .btn-primary:hover { background: #000; }
+    .btn-accent { background: var(--accent); color: #fff; }
+    .btn-accent:hover { background: var(--accent-hover); }
+    .btn-ok { background: var(--ok); color: #fff; }
+    .btn-ok:hover { background: #255a2f; }
+    .btn-secondary { background: var(--card); color: var(--text); border-color: var(--line-strong); }
+    .btn-secondary:hover { background: var(--raised); }
+    .btn-ghost { background: transparent; color: var(--text-2); }
+    .btn-ghost:hover { background: var(--raised); color: var(--text); }
+    .btn-icon { width: 36px; padding: 0; }
+    .btn-danger-ghost { background: transparent; color: var(--text-3); }
+    .btn-danger-ghost:hover { background: var(--danger-soft); color: var(--danger); }
+
+    /* Filter chips */
+    .chip {
+      display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px;
+      border-radius: var(--r-control); border: 1px solid var(--line); background: var(--card);
+      color: var(--text-2); font-size: 13px; font-weight: 500; cursor: pointer;
+      transition: background-color .15s var(--ease), border-color .15s var(--ease), color .15s var(--ease);
+    }
+    .chip:hover { border-color: var(--line-strong); color: var(--text); }
+    .chip[aria-pressed="true"], .chip[aria-selected="true"] { background: var(--raised); border-color: var(--text-2); color: var(--text); font-weight: 700; }
+    .chip .count { font-family: var(--mono); font-size: 12px; color: var(--text-3); font-weight: 400; }
+
+    /* Dots, tags, status */
+    .dot { width: 8px; height: 8px; border-radius: 999px; display: inline-block; flex-shrink: 0; }
+    .tag {
+      display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px;
+      border-radius: 6px; font-size: 12px; font-weight: 500; line-height: 1; white-space: nowrap;
+      background: var(--raised); color: var(--text-2);
+    }
+    .tag-sent { background: var(--accent-soft); color: var(--accent); }
+    .tag-received { background: var(--ok-soft); color: var(--ok); }
+    .tag-me { background: var(--accent-soft); color: var(--accent); }
+    .tag-outline { background: transparent; border: 1px dashed var(--line-strong); color: var(--text-3); }
+
+    /* Task card */
+    .task {
+      display: flex; flex-direction: column; justify-content: space-between; gap: 8px;
+      width: 100%; height: 100%; padding: 12px; border-radius: 10px;
+      background: var(--card); border: 1px solid var(--line); cursor: pointer; user-select: none;
+      transition: border-color .15s var(--ease), background-color .15s var(--ease), opacity .15s var(--ease);
+    }
+    .task:hover { border-color: var(--line-strong); }
+    div.task { cursor: default; }
+    .tl-cell .task { border-color: transparent; }
+    .tl-cell .task:hover { border-color: var(--line); }
+    .is-myturn { background: var(--accent-wash); border-color: rgba(45,79,158,.28); }
+    .is-myturn:hover { border-color: rgba(45,79,158,.5); }
+    .check-hit { display: inline-grid; place-items: center; width: 32px; height: 32px; margin: -7px -7px -7px -7px; border-radius: 8px; cursor: pointer; flex-shrink: 0; }
+    .check-hit:hover { background: var(--raised); }
+    .task.is-done { background: var(--raised); border-color: transparent; }
+    .task.is-done .dot { background: #a8a6a0 !important; }
+    .task.is-done .task-text { color: var(--text-3); text-decoration: line-through; text-decoration-color: rgba(23,23,23,.3); }
+    .task-text { font-size: 13px; line-height: 1.5; font-weight: 400; color: var(--text); }
+    .task-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding-left: 26px; font-size: 12px; color: var(--text-3); line-height: 1.4; }
+    .is-dim { opacity: .3; }
+
     .task-checkbox {
       appearance: none; -webkit-appearance: none;
       width: 18px; height: 18px; flex-shrink: 0; margin-top: 1px;
-      border: 2px solid var(--ink); border-radius: 3px; background: #fff;
+      border: 1.5px solid #85837d; border-radius: 5px; background: #fff;
       display: inline-grid; place-content: center; cursor: pointer;
-      transition: background-color .15s ease;
+      transition: background-color .15s var(--ease), border-color .15s var(--ease);
     }
-    .task-checkbox:checked { background: var(--ink); }
+    .task-checkbox:hover { border-color: var(--text-2); }
+    .task-checkbox:checked { background: var(--text); border-color: var(--text); }
     .task-checkbox:checked::after {
       content: ""; width: 9px; height: 5px;
       border-left: 2px solid #fff; border-bottom: 2px solid #fff;
       transform: rotate(-45deg) translate(1px, -1px);
     }
-    .sticky-col { box-shadow: 2px 0 0 0 var(--ink); }
-    .today-col { background-image: linear-gradient(0deg, rgba(0,67,206,.06), rgba(0,67,206,.06)); }
 
-    .drawer { transform: translateX(100%); transition: transform .22s cubic-bezier(.2,.8,.2,1); }
-    .drawer.open { transform: translateX(0); }
-    .backdrop { opacity: 0; transition: opacity .2s ease; }
+    /* Timeline grid */
+    .grid-tl { display: grid; grid-template-columns: 208px repeat(8, minmax(0, 1fr)); }
+    .tl-head { font-size: 13px; font-weight: 500; }
+    .tl-sticky { position: sticky; left: 0; z-index: 10; background: var(--card); border-right: 1px solid var(--line); }
+    .tl-cell { padding: 6px; border-right: 1px solid var(--line); }
+    .tl-cell:last-child { border-right: 0; }
+    .is-today { background: var(--accent-wash); }
+    .today-mark { position: relative; }
+    .today-mark::before { content: ""; position: absolute; left: 8px; right: 8px; top: 0; height: 2px; border-radius: 0 0 2px 2px; background: var(--accent); }
+
+    /* Progress */
+    .bar { height: 6px; border-radius: 999px; background: var(--raised); overflow: hidden; }
+    .bar > span { display: block; height: 100%; border-radius: 999px; background: var(--accent); transition: width .4s var(--ease); }
+    .seg { flex: 1; height: 28px; border-radius: 6px; display: grid; place-items: center; font-family: var(--mono); font-size: 12px; transition: background-color .15s var(--ease); }
+    .seg-waiting { background: var(--raised); color: var(--text-3); }
+    .seg-sent { background: var(--accent-soft); color: var(--accent); box-shadow: inset 0 0 0 1px rgba(45,79,158,.25); }
+    .seg-received { background: var(--ok-soft); color: var(--ok); }
+    .seg:hover { filter: brightness(0.97); }
+
+    /* Form controls */
+    .field-label { display: block; font-size: 13px; font-weight: 500; margin-bottom: 4px; }
+    .field-label .hint { font-weight: 400; color: var(--text-3); }
+    .input, .select, .textarea {
+      width: 100%; border: 1px solid var(--line-strong); border-radius: var(--r-control); background: var(--card);
+      font-size: 14px; color: var(--text); transition: border-color .15s var(--ease), box-shadow .15s var(--ease);
+    }
+    .input, .select { height: 40px; padding: 0 12px; }
+    .textarea { padding: 10px 12px; line-height: 1.6; resize: vertical; }
+    .input::placeholder, .textarea::placeholder { color: #75736c; }
+    .input:focus, .select:focus, .textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-ring); }
+    .file { font-size: 13px; color: var(--text-2); width: 100%; }
+    .file::file-selector-button {
+      height: 36px; margin-right: 12px; padding: 0 14px; border-radius: var(--r-control);
+      border: 1px solid var(--line-strong); background: var(--card); color: var(--text);
+      font: inherit; font-weight: 500; cursor: pointer;
+    }
+    .file::file-selector-button:hover { background: var(--raised); }
+
+    /* Overlays */
+    .drawer { transform: translateX(16px); opacity: 0; transition: transform .3s var(--ease), opacity .2s var(--ease); }
+    .drawer.open { transform: translateX(0); opacity: 1; }
+    .backdrop { opacity: 0; transition: opacity .2s var(--ease); background: rgba(23,23,23,.32); }
     .backdrop.open { opacity: 1; }
+    .modal-card { background: var(--card); border-radius: var(--r-panel); box-shadow: 0 8px 24px rgba(0,0,0,.08), 0 1px 2px rgba(0,0,0,.05); }
 
-    .skeleton { background: linear-gradient(90deg,#ececec 25%,#f6f6f6 50%,#ececec 75%); background-size: 200% 100%; animation: shimmer 1.2s infinite; }
-    @keyframes shimmer { to { background-position: -200% 0; } }
+    .skeleton { background: var(--raised); border-radius: 8px; }
+    .scroll-x { scrollbar-width: thin; scrollbar-color: #d4d4d4 transparent; }
 
     @media (prefers-reduced-motion: reduce) {
-      *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+      *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
     }
-    @media print {
-      body { background: #fff !important; }
-      .no-print { display: none !important; }
-      .scroll-x { overflow: visible !important; }
-    }
+    @media print { .no-print { display: none !important; } body { background: #fff; } }
   </style>
   <script src="./config.js"></script>
 </head>
 <body class="min-h-screen">
-  <a href="#main" class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[100] focus:bg-white focus:px-3 focus:py-2 focus:border-2 focus:border-black">본문으로 건너뛰기</a>
+  <a href="#main" class="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] btn btn-secondary">본문으로 건너뛰기</a>
 
-  <!-- ===== Top App Bar ===== -->
-  <div class="sticky top-0 z-40 bg-[#111111] text-white no-print">
-    <div class="max-w-[1540px] mx-auto px-3 sm:px-6 lg:px-8 h-14 flex items-center gap-3">
-      <span class="font-extrabold tracking-tight text-[15px] shrink-0">DP #6</span>
-      <nav aria-label="섹션" class="hidden md:flex items-center gap-1 text-[13px] font-bold">
-        <a href="#sec-me" class="px-2.5 py-1.5 rounded-sm hover:bg-white/15">내 할 일</a>
-        <a href="#sec-timeline" class="px-2.5 py-1.5 rounded-sm hover:bg-white/15">타임테이블</a>
-        <a href="#sec-handoff" class="px-2.5 py-1.5 rounded-sm hover:bg-white/15">인계</a>
-        <a href="#sec-library" class="px-2.5 py-1.5 rounded-sm hover:bg-white/15">자료실</a>
-        <a href="#sec-activity" class="px-2.5 py-1.5 rounded-sm hover:bg-white/15">활동</a>
+  <!-- App bar -->
+  <div class="appbar sticky top-0 z-40 no-print">
+    <div class="max-w-[1560px] mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center gap-4">
+      <span class="text-[15px] font-bold tracking-tight shrink-0">DP #6</span>
+      <nav aria-label="섹션" class="hidden md:flex items-center gap-1">
+        <a href="#sec-me" class="btn btn-ghost btn-sm">내 할 일</a>
+        <a href="#sec-timeline" class="btn btn-ghost btn-sm">타임테이블</a>
+        <a href="#sec-handoff" class="btn btn-ghost btn-sm">인계</a>
+        <a href="#sec-library" class="btn btn-ghost btn-sm">자료실</a>
+        <a href="#sec-activity" class="btn btn-ghost btn-sm">활동</a>
       </nav>
       <div class="ml-auto flex items-center gap-2">
-        <span id="sync-status" class="inline-flex items-center gap-1.5 text-[12px] font-bold px-2 py-1 rounded-sm bg-white/10" role="status" aria-live="polite">연결 중…</span>
-        <button id="team-btn" type="button" class="hidden h-9 px-3 text-[13px] font-extrabold border border-white/60 rounded-sm hover:bg-white hover:text-[#111111] cursor-pointer">팀 구성</button>
-        <button id="me-btn" type="button" class="inline-flex items-center gap-1.5 h-9 px-3 text-[13px] font-extrabold bg-white text-[#111111] rounded-sm hover:bg-gray-200 cursor-pointer">
+        <span id="sync-status" class="inline-flex items-center gap-2 text-[13px] t-3 px-2" role="status" aria-live="polite">연결 중</span>
+        <button id="team-btn" type="button" class="hidden btn btn-secondary btn-sm">팀 구성</button>
+        <button id="me-btn" type="button" class="btn btn-secondary btn-sm">
+          <span class="w-5 h-5 rounded-full bg-[var(--raised)] grid place-items-center t-2" aria-hidden="true">
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+          </span>
           <span id="me-label">이름 선택</span>
         </button>
       </div>
     </div>
   </div>
 
-  <main id="main" class="max-w-[1540px] mx-auto px-3 sm:px-6 lg:px-8 py-5 space-y-5">
+  <nav aria-label="섹션" class="md:hidden sticky top-14 z-30 appbar no-print">
+    <div class="flex gap-1 overflow-x-auto scroll-x px-4 py-2">
+      <a href="#sec-me" class="btn btn-ghost btn-sm shrink-0">내 할 일</a>
+      <a href="#sec-timeline" class="btn btn-ghost btn-sm shrink-0">타임테이블</a>
+      <a href="#sec-handoff" class="btn btn-ghost btn-sm shrink-0">인계</a>
+      <a href="#sec-library" class="btn btn-ghost btn-sm shrink-0">자료실</a>
+      <a href="#sec-activity" class="btn btn-ghost btn-sm shrink-0">활동</a>
+    </div>
+  </nav>
 
-    <!-- ===== Header ===== -->
-    <header class="bg-white border border-[#111111] rounded-sm p-5 sm:p-6">
-      <div class="flex flex-col xl:flex-row xl:items-start xl:justify-between gap-5">
-        <div class="space-y-1.5">
-          <div class="flex flex-wrap items-center gap-2">
-            <span class="px-2 py-0.5 text-[12px] font-extrabold tracking-wider uppercase bg-[#111111] text-white rounded-sm">EARLY-BIRD</span>
-            <span id="dday-badge" class="px-2 py-0.5 text-[12px] font-extrabold bg-[#DA1E28] text-white rounded-sm"></span>
-          </div>
-          <h1 id="project-title" class="text-xl sm:text-2xl font-extrabold tracking-tight"></h1>
-          <p class="text-[14px] font-semibold text-gray-700">
-            제출 마감 <span id="deadline-label" class="text-[#DA1E28] font-extrabold"></span>
-            · 최종 발표 <span id="final-label" class="font-extrabold text-[#111111]"></span>
-            · <span id="countdown" class="font-extrabold text-[#111111]"></span>
-          </p>
-        </div>
+  <main id="main" class="max-w-[1560px] mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8 space-y-6">
 
-        <div class="w-full xl:w-[400px] bg-[#F4F4F4] border border-[#D1D5DB] rounded-sm p-4">
-          <div class="flex items-center justify-between text-[13px] font-bold mb-2">
-            <span>전체 진행률</span>
-            <span><span id="progress-count" class="text-gray-700 font-semibold">0 / 48 완료</span>
-              <span id="progress-percent" class="ml-1.5 text-[15px] font-extrabold">0%</span></span>
-          </div>
-          <div class="w-full h-3 bg-white border border-[#111111] rounded-sm overflow-hidden" role="progressbar" aria-label="전체 진행률" aria-valuemin="0" aria-valuemax="100" id="progress-track" aria-valuenow="0">
-            <div id="progress-bar" class="h-full bg-[#111111] transition-[width] duration-300" style="width:0%"></div>
-          </div>
-          <div id="handoff-progress" class="mt-3 flex items-center gap-1" aria-label="인계 단계 진행"></div>
-        </div>
+    <!-- Header -->
+    <header class="grid grid-cols-1 xl:grid-cols-[1fr_440px] gap-6 items-center">
+      <div>
+        <p class="text-[13px] t-3">Design Project #6 · Early-Bird</p>
+        <h1 id="project-title" class="mt-1 text-[24px] sm:text-[28px] leading-tight font-bold tracking-[-0.01em]"></h1>
+        <p class="mt-2 text-[14px] t-2">
+          제출 <span id="deadline-label" class="font-medium text-[var(--text)]"></span>
+          <span class="t-3 mx-1">·</span> 발표 <span id="final-label" class="font-medium text-[var(--text)]"></span>
+          <span class="t-3 mx-1">·</span> <span id="countdown" class="num"></span>
+        </p>
       </div>
+
+      <section aria-label="진행 현황" class="panel p-5">
+        <div class="flex items-baseline justify-between gap-3">
+          <span class="text-[13px] t-2">전체 진행률</span>
+          <span><span id="progress-percent" class="mono text-[24px] font-medium leading-none">0%</span></span>
+        </div>
+        <div class="bar mt-3" role="progressbar" aria-label="전체 진행률" aria-valuemin="0" aria-valuemax="100" id="progress-track" aria-valuenow="0"><span id="progress-bar" style="width:0%"></span></div>
+        <p id="progress-count" class="mt-2 text-[12px] t-3 num"></p>
+        <div class="mt-4 flex items-center gap-3">
+          <span class="text-[13px] t-2 shrink-0 w-10">인계</span>
+          <div id="handoff-progress" class="flex-1 flex items-center gap-1" aria-label="인계 단계 진행"></div>
+        </div>
+        <div id="handoff-legend" class="mt-2 flex items-center gap-4 text-[12px] t-3 pl-[52px]"></div>
+      </section>
     </header>
 
-    <!-- ===== Local-mode banner ===== -->
-    <div id="local-banner" class="hidden bg-[#FFF8E1] border-2 border-[#BA4E00] rounded-sm p-4 text-[14px] no-print" role="alert">
-      <strong class="font-extrabold">로컬 미리보기 모드</strong> — 공유 서버(Supabase)가 아직 연결되지 않아 체크·작업물이 <u>이 브라우저에만</u> 저장됩니다.
-      README의 "공유 서버 연결" 단계를 마치면 팀 전체에 실시간 공유됩니다.
+    <!-- Local-mode notice -->
+    <div id="local-banner" class="hidden panel px-5 py-4 text-[14px] flex items-start gap-3 no-print" role="alert" style="background:var(--warn-soft);border-color:rgba(138,90,31,.18)">
+      <span class="dot mt-2" style="background:var(--warn)"></span>
+      <p><span class="font-medium">로컬 미리보기 모드</span><span class="t-2"> — 공유 서버가 연결되지 않아 체크와 작업물이 이 브라우저에만 저장됩니다.</span></p>
     </div>
 
-    <!-- ===== My dashboard ===== -->
-    <section id="sec-me" aria-labelledby="me-title" class="bg-white border border-[#111111] rounded-sm overflow-hidden">
-      <div class="px-5 py-3 bg-[#111111] text-white flex items-center justify-between gap-2">
-        <h2 id="me-title" class="text-[15px] font-extrabold tracking-tight">내 할 일 · 인계 현황</h2>
-        <span id="me-today-label" class="text-[12px] font-bold text-gray-300"></span>
+    <!-- My work -->
+    <section id="sec-me" aria-labelledby="me-title" class="panel">
+      <div class="panel-head">
+        <div>
+          <h2 id="me-title" class="panel-title">내 할 일과 인계</h2>
+          <p id="me-today-label" class="panel-desc"></p>
+        </div>
       </div>
-      <div id="me-body" class="p-4 sm:p-5"></div>
+      <div id="me-body" class="px-6 pb-6"></div>
     </section>
 
-    <!-- ===== Timeline ===== -->
-    <section id="sec-timeline" aria-labelledby="tl-title" class="bg-white border border-[#111111] rounded-sm overflow-hidden">
-      <div class="px-5 py-3 bg-[#111111] text-white flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-        <h2 id="tl-title" class="text-[15px] font-extrabold tracking-tight">1. 인원별 8일 실행 타임테이블 (12/7 — 12/14)</h2>
-        <div class="flex items-center gap-2">
-          <span id="active-filter-summary" class="px-2 py-0.5 text-[12px] font-bold bg-white text-[#111111] rounded-sm hidden"></span>
-          <button id="reset-checks-btn" type="button" class="no-print h-8 px-3 text-[12px] font-extrabold border border-white/60 rounded-sm hover:bg-white hover:text-[#111111] cursor-pointer">체크 전체 초기화</button>
+    <!-- Timeline -->
+    <section id="sec-timeline" aria-labelledby="tl-title" class="panel overflow-hidden">
+      <div class="panel-head">
+        <div>
+          <h2 id="tl-title" class="panel-title">타임테이블</h2>
+          <p class="panel-desc">12/7 — 12/14 · 담당자별 8일 일정</p>
+        </div>
+        <div class="flex items-center gap-2 no-print">
+          <span id="active-filter-summary" class="tag hidden"></span>
+          <button id="reset-checks-btn" type="button" class="btn btn-ghost btn-sm hidden">체크 초기화</button>
         </div>
       </div>
 
-      <div class="px-4 sm:px-5 py-3.5 border-b border-[#D1D5DB] space-y-2.5 no-print">
+      <div class="px-6 pb-4 space-y-3 no-print">
         <div class="flex flex-col sm:flex-row sm:items-center gap-2">
-          <span class="text-[12px] font-extrabold uppercase tracking-wider text-gray-600 w-24 shrink-0" id="track-filter-label">작업 트랙</span>
-          <div id="track-filter-bar" role="group" aria-labelledby="track-filter-label" class="flex flex-wrap items-center gap-1.5"></div>
+          <span class="text-[13px] t-3 w-14 shrink-0" id="track-filter-label">트랙</span>
+          <div id="track-filter-bar" role="group" aria-labelledby="track-filter-label" class="flex flex-nowrap sm:flex-wrap overflow-x-auto scroll-x items-center gap-2 -mx-6 px-6 sm:mx-0 sm:px-0 pb-1 sm:pb-0 [&>*]:shrink-0"></div>
         </div>
         <div class="flex flex-col sm:flex-row sm:items-center gap-2">
-          <span class="text-[12px] font-extrabold uppercase tracking-wider text-gray-600 w-24 shrink-0" id="member-filter-label">담당자</span>
-          <div id="member-filter-bar" role="group" aria-labelledby="member-filter-label" class="flex flex-wrap items-center gap-1.5"></div>
+          <span class="text-[13px] t-3 w-14 shrink-0" id="member-filter-label">담당자</span>
+          <div id="member-filter-bar" role="group" aria-labelledby="member-filter-label" class="flex flex-nowrap sm:flex-wrap overflow-x-auto scroll-x items-center gap-2 -mx-6 px-6 sm:mx-0 sm:px-0 pb-1 sm:pb-0 [&>*]:shrink-0"></div>
         </div>
       </div>
 
-      <!-- Desktop: swimlane grid -->
-      <div class="hidden lg:block overflow-x-auto scroll-x relative">
-        <div class="min-w-[1360px]">
-          <div id="day-header" class="grid grid-cols-[210px_repeat(8,1fr)] border-b border-[#111111] bg-[#F4F4F4]"></div>
-          <div id="gate-strip" class="grid grid-cols-[210px_repeat(8,1fr)] border-b-2 border-[#111111] bg-white text-[12px]"></div>
-          <div id="swimlane-body" class="divide-y divide-[#111111]"></div>
+      <!-- Desktop swimlanes -->
+      <div class="hidden lg:block overflow-x-auto scroll-x rule">
+        <div class="min-w-[1320px]">
+          <div id="day-header" class="grid-tl border-b border-[var(--line)]"></div>
+          <div id="gate-strip" class="grid-tl border-b border-[var(--line)]"></div>
+          <div id="swimlane-body" class="divide-y divide-[var(--line)]"></div>
         </div>
       </div>
 
-      <!-- Mobile/tablet: day view (no horizontal scrolling grid) -->
-      <div class="lg:hidden">
-        <div id="day-tabs" role="tablist" aria-label="날짜 선택" class="flex gap-1.5 overflow-x-auto scroll-x px-4 py-3 border-b border-[#D1D5DB]"></div>
-        <div id="day-gate" class="px-4 pt-3"></div>
-        <div id="day-list" class="p-4 space-y-2"></div>
+      <!-- Mobile day view -->
+      <div class="lg:hidden rule">
+        <div id="day-tabs" role="tablist" aria-label="날짜 선택" class="flex gap-2 overflow-x-auto scroll-x px-4 py-3"></div>
+        <div id="day-gate" class="px-4"></div>
+        <div id="day-list" class="p-4 space-y-3"></div>
       </div>
     </section>
 
-    <!-- ===== Handoffs ===== -->
-    <section id="sec-handoff" aria-labelledby="ho-title" class="bg-white border border-[#111111] rounded-sm overflow-hidden">
-      <div class="px-5 py-3 bg-[#111111] text-white flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-        <h2 id="ho-title" class="text-[15px] font-extrabold tracking-tight">2. 작업물 인계(Handoff) 파이프라인 · 7 Steps</h2>
-        <p class="text-[12px] font-bold text-gray-300">카드를 눌러 작업물 업로드 · 전달 완료 · 수령 확인</p>
+    <!-- Handoffs -->
+    <section id="sec-handoff" aria-labelledby="ho-title" class="panel">
+      <div class="panel-head">
+        <div>
+          <h2 id="ho-title" class="panel-title">작업물 인계</h2>
+          <p class="panel-desc">7단계 · 카드를 눌러 작업물을 올리고 전달·수령을 표시하세요</p>
+        </div>
       </div>
-      <div class="p-4 sm:p-5 bg-[#F4F4F4]">
-        <div id="handoff-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3.5"></div>
+      <div class="px-6 pb-6">
+        <div id="handoff-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4"></div>
       </div>
     </section>
 
-    <!-- ===== Library + Activity ===== -->
-    <div class="grid grid-cols-1 xl:grid-cols-[1fr_380px] gap-5">
-      <section id="sec-library" aria-labelledby="lib-title" class="bg-white border border-[#111111] rounded-sm overflow-hidden">
-        <div class="px-5 py-3 bg-[#111111] text-white flex items-center justify-between gap-2">
-          <h2 id="lib-title" class="text-[15px] font-extrabold tracking-tight">3. 공유 자료실</h2>
-          <span id="lib-count" class="text-[12px] font-bold text-gray-300"></span>
+    <!-- Library + Activity -->
+    <div class="grid grid-cols-1 xl:grid-cols-[1fr_380px] gap-6 items-start">
+      <section id="sec-library" aria-labelledby="lib-title" class="panel">
+        <div class="panel-head">
+          <div>
+            <h2 id="lib-title" class="panel-title">공유 자료실</h2>
+            <p class="panel-desc">링크나 50MB 이하 파일 · 큰 영상은 Drive 링크로</p>
+          </div>
+          <span id="lib-count" class="mono text-[12px] t-3"></span>
         </div>
-        <form id="lib-form" class="p-4 sm:p-5 border-b border-[#D1D5DB] grid grid-cols-1 md:grid-cols-[1fr_1fr_180px_auto] gap-3 items-end no-print" novalidate></form>
-        <div class="px-4 sm:px-5 py-3 flex flex-wrap gap-1.5 border-b border-[#D1D5DB]" id="lib-filter" role="group" aria-label="자료 분류 필터"></div>
-        <ul id="lib-list" class="divide-y divide-[#E5E7EB]" aria-live="polite"></ul>
+        <form id="lib-form" class="mx-6 mb-4 p-4 well grid grid-cols-1 md:grid-cols-[1fr_1fr_160px] gap-3 items-end no-print" novalidate></form>
+        <div class="px-6 pb-3 flex flex-wrap gap-2" id="lib-filter" role="group" aria-label="자료 분류"></div>
+        <ul id="lib-list" class="rule divide-y divide-[var(--line)]" aria-live="polite"></ul>
       </section>
 
-      <section id="sec-activity" aria-labelledby="act-title" class="bg-white border border-[#111111] rounded-sm overflow-hidden">
-        <div class="px-5 py-3 bg-[#111111] text-white">
-          <h2 id="act-title" class="text-[15px] font-extrabold tracking-tight">4. 팀 활동 기록</h2>
+      <section id="sec-activity" aria-labelledby="act-title" class="panel xl:sticky xl:top-20">
+        <div class="panel-head">
+          <h2 id="act-title" class="panel-title">팀 활동</h2>
         </div>
-        <ol id="activity-list" class="divide-y divide-[#E5E7EB] max-h-[560px] overflow-y-auto"></ol>
+        <ol id="activity-list" class="rule max-h-[560px] overflow-y-auto"></ol>
       </section>
     </div>
 
-    <footer class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-[13px] text-gray-700 px-1 pb-6">
-      <p><strong class="text-[#111111]">최종 제출물 4종:</strong> <span id="submit-note"></span></p>
-      <span class="font-mono text-[12px] font-bold">DP #6 · CARBON</span>
+    <footer class="pt-2 pb-8 text-[13px] t-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+      <p><span class="t-2 font-medium">최종 제출물</span> · <span id="submit-note"></span></p>
     </footer>
   </main>
 
-  <!-- ===== Handoff drawer ===== -->
-  <div id="drawer-backdrop" class="backdrop fixed inset-0 z-50 bg-black/50 hidden"></div>
-  <aside id="drawer" class="drawer fixed top-0 right-0 z-50 h-full w-full sm:w-[520px] bg-white border-l-2 border-[#111111] flex flex-col hidden"
+  <!-- Handoff drawer -->
+  <div id="drawer-backdrop" class="backdrop fixed inset-0 z-50 hidden"></div>
+  <aside id="drawer" class="drawer fixed top-0 right-0 z-50 h-full w-full sm:w-[520px] bg-[var(--card)] border-l border-[var(--line)] shadow-[0_8px_24px_rgba(0,0,0,0.08)] flex flex-col hidden"
          role="dialog" aria-modal="true" aria-labelledby="drawer-title">
-    <div id="drawer-head" class="px-5 py-4 border-b-2 border-[#111111] flex items-start justify-between gap-3"></div>
+    <div id="drawer-head" class="px-6 py-5 border-b border-[var(--line)] flex items-start justify-between gap-3"></div>
     <div class="flex-1 overflow-y-auto">
-      <div id="drawer-summary" class="px-5 py-4 border-b border-[#D1D5DB] space-y-3"></div>
-      <div class="px-5 py-4 border-b border-[#D1D5DB]">
-        <h3 class="text-[13px] font-extrabold uppercase tracking-wider text-gray-600 mb-2.5">작업물</h3>
-        <ul id="drawer-items" class="space-y-2 mb-3"></ul>
-        <form id="drawer-item-form" class="space-y-2.5 bg-[#F4F4F4] border border-[#D1D5DB] rounded-sm p-3" novalidate></form>
+      <div id="drawer-summary" class="px-6 py-5 space-y-4"></div>
+      <div class="px-6 py-5 rule">
+        <h3 class="text-[15px] font-bold mb-3">작업물</h3>
+        <ul id="drawer-items" class="space-y-2 mb-4"></ul>
+        <form id="drawer-item-form" class="space-y-3 well p-4" novalidate></form>
       </div>
-      <div class="px-5 py-4">
-        <h3 class="text-[13px] font-extrabold uppercase tracking-wider text-gray-600 mb-2.5">코멘트 · 요청사항</h3>
-        <ul id="drawer-comments" class="space-y-2.5 mb-3"></ul>
+      <div class="px-6 py-5 rule">
+        <h3 class="text-[15px] font-bold mb-3">코멘트</h3>
+        <ul id="drawer-comments" class="space-y-3 mb-4"></ul>
         <form id="drawer-comment-form" class="space-y-2" novalidate>
-          <label for="comment-input" class="block text-[13px] font-bold">코멘트 남기기</label>
-          <textarea id="comment-input" rows="3" maxlength="1000" class="w-full text-[14px] border border-[#111111] rounded-sm p-2.5 focus:outline-none focus:ring-2 focus:ring-[#0043CE]" placeholder="예) 2컷 추가 필요합니다 / 파일 확인했어요"></textarea>
+          <label for="comment-input" class="sr-only">코멘트</label>
+          <textarea id="comment-input" rows="3" maxlength="1000" class="textarea" placeholder="요청이나 확인 내용을 남겨 주세요"></textarea>
           <div class="flex items-center justify-between">
-            <span class="text-[12px] text-gray-600">⌘/Ctrl + Enter로 등록</span>
-            <button type="submit" class="h-10 px-4 text-[13px] font-extrabold bg-[#111111] text-white rounded-sm hover:bg-black cursor-pointer disabled:opacity-50">등록</button>
+            <span class="text-[12px] t-3"><kbd class="mono px-1.5 py-0.5 rounded bg-[var(--raised)]">⌘ Enter</kbd> 등록</span>
+            <button type="submit" class="btn btn-secondary">등록</button>
           </div>
         </form>
       </div>
     </div>
   </aside>
 
-  <!-- ===== Who-am-I modal ===== -->
-  <div id="me-modal" class="fixed inset-0 z-[60] bg-black/60 hidden items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="me-modal-title">
-    <div class="bg-white border-2 border-[#111111] rounded-sm w-full max-w-md p-5 max-h-[92vh] overflow-y-auto">
-      <p class="text-[12px] font-extrabold tracking-wider text-gray-600">DP #6 실행 보드</p>
-      <h2 id="me-modal-title" class="text-xl font-extrabold mt-0.5">내 이름을 선택하고 시작하세요</h2>
-      <p class="text-[14px] text-gray-700 mt-1 mb-4">체크·업로드·인계 기록에 선택한 이름이 남습니다.</p>
-      <div id="me-options" class="grid grid-cols-1 gap-2 max-h-[60vh] overflow-y-auto"></div>
-      <div class="mt-4 text-right">
-        <button id="me-modal-close" type="button" class="h-10 px-4 text-[13px] font-bold border border-[#111111] rounded-sm hover:bg-[#F4F4F4] cursor-pointer">나중에</button>
+  <!-- Name gate -->
+  <div id="me-modal" class="fixed inset-0 z-[60] hidden items-center justify-center p-4 backdrop open" role="dialog" aria-modal="true" aria-labelledby="me-modal-title">
+    <div class="modal-card w-full max-w-md p-6 max-h-[92vh] overflow-y-auto">
+      <p class="text-[13px] t-3">DP #6 실행 보드</p>
+      <h2 id="me-modal-title" class="mt-1 text-[20px] font-bold">이름을 선택하고 시작하세요</h2>
+      <p class="mt-1 text-[14px] t-2">체크, 업로드, 인계 기록에 이 이름이 남습니다.</p>
+      <div id="me-options" class="mt-5 grid grid-cols-1 gap-2"></div>
+      <div class="mt-5 flex justify-end">
+        <button id="me-modal-close" type="button" class="btn btn-ghost">둘러보기만 할게요</button>
       </div>
     </div>
   </div>
 
-  <!-- ===== Team setup modal (leader only) ===== -->
-  <div id="team-modal" class="fixed inset-0 z-[60] bg-black/60 hidden items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="team-modal-title">
-    <form id="team-form" class="bg-white border-2 border-[#111111] rounded-sm w-full max-w-2xl max-h-[92vh] flex flex-col" novalidate>
-      <div class="px-5 py-4 border-b-2 border-[#111111] flex items-start justify-between gap-3">
+  <!-- Team setup (leader) -->
+  <div id="team-modal" class="fixed inset-0 z-[60] hidden items-center justify-center p-4 backdrop open" role="dialog" aria-modal="true" aria-labelledby="team-modal-title">
+    <form id="team-form" class="modal-card w-full max-w-2xl max-h-[92vh] flex flex-col" novalidate>
+      <div class="px-6 py-5 border-b border-[var(--line)] flex items-start justify-between gap-3">
         <div>
-          <h2 id="team-modal-title" class="text-lg font-extrabold">팀 구성 · 역할 배정</h2>
-          <p class="text-[13px] text-gray-700 mt-0.5">역할마다 담당 팀원 이름을 입력하세요. 저장하면 모든 팀원 화면에 바로 반영되고, 팀원은 접속할 때 이 이름을 선택해 들어옵니다.</p>
+          <h2 id="team-modal-title" class="text-[18px] font-bold">팀 구성</h2>
+          <p class="mt-1 text-[13px] t-2">역할마다 담당 팀원 이름을 입력하세요. 저장하면 모든 팀원 화면과 이름 선택 목록에 바로 반영됩니다.</p>
         </div>
-        <button type="button" id="team-modal-close" class="w-10 h-10 shrink-0 grid place-items-center rounded-sm border border-[#111111] hover:bg-[#111111] hover:text-white cursor-pointer" aria-label="닫기">
-          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        <button type="button" id="team-modal-close" class="btn btn-ghost btn-icon shrink-0" aria-label="닫기">
+          <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
         </button>
       </div>
-      <div id="team-rows" class="flex-1 overflow-y-auto p-5 space-y-2.5"></div>
-      <div class="px-5 py-4 border-t border-[#D1D5DB] flex items-center justify-end gap-2">
-        <button type="button" id="team-cancel" class="h-11 px-4 text-[14px] font-bold border border-[#111111] rounded-sm hover:bg-[#F4F4F4] cursor-pointer">취소</button>
-        <button type="submit" class="h-11 px-5 text-[14px] font-extrabold bg-[#111111] text-white rounded-sm hover:bg-black cursor-pointer disabled:opacity-50">저장</button>
+      <div id="team-rows" class="flex-1 overflow-y-auto px-6 py-4 divide-y divide-[var(--line)]"></div>
+      <div class="px-6 py-4 border-t border-[var(--line)] flex items-center justify-end gap-2">
+        <button type="button" id="team-cancel" class="btn btn-ghost">취소</button>
+        <button type="submit" class="btn btn-primary">저장</button>
       </div>
     </form>
   </div>
 
-  <div id="toast" role="status" aria-live="polite" class="fixed bottom-5 left-1/2 -translate-x-1/2 sm:left-auto sm:right-5 sm:translate-x-0 z-[70] hidden px-4 py-3 bg-[#111111] text-white text-[13px] font-bold rounded-sm shadow-lg max-w-[90vw]"></div>
+  <div id="toast" role="status" aria-live="polite" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-[70] hidden px-4 py-3 rounded-[10px] bg-[var(--text)] text-white text-[14px] shadow-[0_8px_24px_rgba(0,0,0,0.12)] max-w-[90vw]"></div>
 
   <script type="module" src="./js/app.js"></script>
 </body>

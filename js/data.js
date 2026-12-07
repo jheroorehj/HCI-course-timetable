@@ -2,7 +2,7 @@
 // (체크 상태·이름·작업물·코멘트 같은 진행 데이터는 Supabase에 저장되어 팀 전체에 실시간 공유됩니다.)
 
 export const PROJECT = {
-  title: 'Design Project #6 · 1주일 실행 타임라인 & 인계표',
+  title: '1주일 실행 타임라인과 인계 보드',
   start: '2026-12-07', // DAY 1 (KST)
   deadline: '2026-12-13T23:59:00+09:00',
   deadlineLabel: '12/13 (일) 23:59',
@@ -12,12 +12,12 @@ export const PROJECT = {
 };
 
 export const TRACKS = {
-  design:   { id: 'design',   name: '디자인·발표', short: '디자인', color: '#0043CE' },
-  plan:     { id: 'plan',     name: '기획·대본',   short: '기획',   color: '#6929C4' },
-  film:     { id: 'film',     name: '촬영·연기',   short: '촬영',   color: '#BA4E00' },
-  edit:     { id: 'edit',     name: '영상 편집',   short: '편집',   color: '#005D5D' },
-  qa:       { id: 'qa',       name: 'QA·제출',     short: 'QA',     color: '#198038' },
-  deadline: { id: 'deadline', name: '핵심 마감',   short: '마감',   color: '#DA1E28' },
+  design:   { id: 'design',   name: '디자인·발표', short: '디자인', color: '#4b6ca8' },
+  plan:     { id: 'plan',     name: '기획·대본',   short: '기획',   color: '#7a68a6' },
+  film:     { id: 'film',     name: '촬영·연기',   short: '촬영',   color: '#a66e3e' },
+  edit:     { id: 'edit',     name: '영상 편집',   short: '편집',   color: '#3f7f7f' },
+  qa:       { id: 'qa',       name: 'QA·제출',     short: 'QA',     color: '#527d4f' },
+  deadline: { id: 'deadline', name: '핵심 마감',   short: '마감',   color: '#b4443f' },
 };
 
 export const DAYS = [
@@ -123,7 +123,7 @@ export const HANDOFFS = [
 ];
 
 export const HANDOFF_STATUS = {
-  waiting:  { label: '대기',      color: '#6B7280' },
-  sent:     { label: '전달 완료', color: '#0043CE' },
-  received: { label: '수령 확인', color: '#198038' },
+  waiting:  { label: '대기' },
+  sent:     { label: '전달됨' },
+  received: { label: '수령 완료' },
 };
