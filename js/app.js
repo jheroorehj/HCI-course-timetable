@@ -565,9 +565,10 @@ function placeTodayBand(ti) {
 //   인계 화살표   : 항상 보낸 타일 오른쪽 가운데에서 나와 받는 타일 왼쪽 가운데로 들어간다
 //                   한 번만 꺾는다: 보낸 타일에서 BEND 떨어진 곳에서 세로로 내려가/올라가 받는 줄에서 직선으로 들어감
 //                   이때 받는 타일 왼쪽의 묶음 구분선 |은 화살표가 지나가므로 그 화면에서만 숨긴다
+//                   같은 날짜 사이를 지나는 다른 보낸 사람의 세로선은 LANE씩, 한 타일로 들어오는 여러 화살표는 FAN씩 벌린다
 //   협업 점선     : 위 타일 아래 가운데 → 아래 타일 위 가운데 (바로 붙은 같은 흐름끼리만)
 // ---------------------------------------------------------------------------
-const LINE = { TILE: 44, BEND: 14, LANE: 6, RADIUS: 6, HEAD: 8 };
+const LINE = { TILE: 44, BEND: 14, LANE: 8, FAN: 8, RADIUS: 6, HEAD: 8 };
 
 function timelineLayout() {
   const body = $('swimlane-body');
@@ -638,14 +639,19 @@ function drawHandoffArrows(set) {
   // 2) 인계 (화살표)
   const lanes = {};
   body.querySelectorAll('.cap-div.is-cut').forEach((d) => d.classList.remove('is-cut'));
-  handoffEdges().forEach((e) => {
-    if (!visible(e.from, e.day) || !visible(e.to, e.day + 1)) return;
+  const shown = handoffEdges().filter((e) => visible(e.from, e.day) && visible(e.to, e.day + 1));
+  // 한 타일로 들어오는 화살표들: 위에서 오는 순서대로 나란히
+  const inbound = {};
+  shown.forEach((e) => { (inbound[`${e.to}-${e.day + 1}`] ||= []).push(e); });
+  Object.values(inbound).forEach((list) => list.sort((p, q) => rows[p.from].Y - rows[q.from].Y));
+  shown.forEach((e) => {
     const A = cols[e.day], B = cols[e.day + 1];
     const R1 = rows[e.from], R2 = rows[e.to];
     const laneKey = `${e.day}:${e.from}`;
     if (!(laneKey in lanes)) lanes[laneKey] = Object.keys(lanes).filter((k) => k.startsWith(`${e.day}:`)).length;
     const sx = A.C + half, sy = R1.Y;
-    const tx = B.C - half, ty = R2.Y;
+    const into = inbound[`${e.to}-${e.day + 1}`];
+    const tx = B.C - half, ty = R2.Y + (into.indexOf(e) - (into.length - 1) / 2) * LINE.FAN;
     const off = lanes[laneKey] * LINE.LANE;
     const color = STREAMS[e.stream].color;
     const end = [tx, ty];
