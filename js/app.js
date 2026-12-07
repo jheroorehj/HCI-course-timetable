@@ -556,68 +556,122 @@ function placeTodayBand(ti) {
   body.prepend(band);
 }
 
-// 필터·관련 업무 보기 중일 때만, 보이는 카드끼리 인계 화살표를 그린다 (기본 화면은 화살표 없음)
+// ---------------------------------------------------------------------------
+// 타임테이블 선 레이아웃: 열·행 위치를 한 번만 측정하고, 모든 선을 같은 규칙으로 계산한다
+//   열 k : 왼쪽 경계 L, 가운데 C, 오른쪽 경계 R  (날짜 헤더 칸 기준)
+//   행 m : 가운데 Y                              (담당자 줄 기준)
+//   타일 : 크기 TILE, 각 칸 정중앙
+//   묶음 구분선 | : 열 경계 L 위 (CSS .cap-div)
+//   인계 화살표   : 항상 보낸 타일 오른쪽 가운데에서 나와 받는 타일 왼쪽 가운데로 들어간다
+//                   날짜 경계(구분선 |이 있는 곳)를 넘는 위치는 구분선이 없는 줄에서:
+//                   A) 받는 줄에 구분선 없음 → 보낸 타일 가까이에서 꺾고 받는 줄에서 경계를 넘음
+//                   B) 받는 줄에만 구분선   → 받는 타일 가까이에서 꺾고 보낸 줄에서 경계를 넘음
+//                   C) 둘 다 구분선         → 받는 줄 경계 바로 안쪽(구분선은 줄 가운데 1/3에만 있음)에서 넘음
+//   협업 점선     : 위 타일 아래 가운데 → 아래 타일 위 가운데 (바로 붙은 같은 흐름끼리만)
+// ---------------------------------------------------------------------------
+const LINE = { TILE: 44, BEND: 14, LANE: 6, EDGE: 4, RADIUS: 6, HEAD: 8 };
+
+function timelineLayout() {
+  const body = $('swimlane-body');
+  const box = body.getBoundingClientRect();
+  const cols = [...$('day-header').children].slice(1).map((h) => {
+    const r = h.getBoundingClientRect();
+    return { L: r.left - box.left, C: r.left - box.left + r.width / 2, R: r.right - box.left };
+  });
+  const rows = {};
+  body.querySelectorAll('.grid-tl[data-row]').forEach((row) => {
+    const r = row.getBoundingClientRect();
+    rows[row.dataset.row] = { T: r.top - box.top, Y: r.top - box.top + r.height / 2, B: r.bottom - box.top };
+  });
+  return { box, cols, rows };
+}
+
+// 꺾이는 점들을 같은 반경의 둥근 모서리로 잇는다
+function roundedPath(pts, radius) {
+  let d = `M${pts[0][0]},${pts[0][1]}`;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const [px, py] = pts[i - 1], [x, y] = pts[i], [nx, ny] = pts[i + 1];
+    const inLen = Math.hypot(x - px, y - py), outLen = Math.hypot(nx - x, ny - y);
+    const r = Math.min(radius, inLen / 2, outLen / 2);
+    const ax = x - ((x - px) / inLen) * r, ay = y - ((y - py) / inLen) * r;
+    const bx = x + ((nx - x) / outLen) * r, by = y + ((ny - y) / outLen) * r;
+    d += ` L${ax},${ay} Q${x},${y} ${bx},${by}`;
+  }
+  const last = pts[pts.length - 1];
+  return `${d} L${last[0]},${last[1]}`;
+}
+
+function arrowHead([x, y], dir, color) {
+  const h = LINE.HEAD, w = h * 0.7;
+  const pts = { right: [[x - h, y - w], [x, y], [x - h, y + w]], down: [[x - w, y - h], [x, y], [x + w, y - h]], up: [[x - w, y + h], [x, y], [x + w, y + h]] }[dir];
+  return `<path d="M${pts[0].join(',')} L${pts[1].join(',')} L${pts[2].join(',')} Z" fill="${color}"/>`;
+}
+
 function drawHandoffArrows(set) {
   const body = $('swimlane-body');
   const svg = $('handoff-arrows');
   if (!svg) return;
   if (!set || !body.offsetParent) { svg.innerHTML = ''; return; }
-  const box = body.getBoundingClientRect();
+  const { box, cols, rows } = timelineLayout();
   svg.setAttribute('width', box.width);
   svg.setAttribute('height', box.height);
-  const rect = (key) => {
-    const el = body.querySelector(`[data-cell="${key}"] .task`);
-    if (!el) return null;
-    const r = el.getBoundingClientRect();
-    return { l: r.left - box.left, r: r.right - box.left, t: r.top - box.top, b: r.bottom - box.top, cx: (r.left + r.right) / 2 - box.left, cy: (r.top + r.bottom) / 2 - box.top };
-  };
+  const half = LINE.TILE / 2;
+  const visible = (mid, day) => set.has(`${mid}-${day}`) && rows[mid];
+  const midChain = (mid, day) => isLinkedFromPrev(mid, day) && visible(mid, day - 1);
   const out = [];
 
-  // 1) 같은 날 협업: 위 카드 아래 가운데 → 아래 카드 위 가운데 (점선, 양끝 점)
+  // 1) 같은 날 협업 (점선)
   DAYS.forEach((_, day) => {
     if (day >= DAYS.length - 1) return;
-    // 화면에 보이는 그날 카드들을 위에서부터 나열하고, 바로 붙어 있는 같은 흐름 카드끼리만 잇는다 (다른 카드를 관통하지 않게)
     const col = state.members.map((m) => {
-      const t = (MEMBER_TASKS[m.id] || []).find((x) => x.day === day);
-      const key = `${m.id}-${day}`;
-      return t && set.has(key) && body.querySelector(`[data-cell="${key}"] .task`) ? { key, stream: t.stream } : null;
+      const t = taskOf(m.id, day);
+      return t && visible(m.id, day) ? { mid: m.id, stream: t.stream } : null;
     }).filter(Boolean);
     col.forEach((cur, i) => {
       const next = col[i + 1];
       if (!next || next.stream !== cur.stream) return;
-      {
-        const a = rect(cur.key), b = rect(next.key);
-        if (!a || !b) return;
-        const color = STREAMS[cur.stream].color;
-        out.push(`<path d="M${a.cx},${a.b} V${b.t}" stroke="${color}" stroke-width="2" stroke-dasharray="4 4" fill="none"/>
-          <circle cx="${a.cx}" cy="${a.b}" r="3.5" fill="${color}"/><circle cx="${b.cx}" cy="${b.t}" r="3.5" fill="${color}"/>`);
-      }
+      const x = cols[day].C, y1 = rows[cur.mid].Y + half, y2 = rows[next.mid].Y - half;
+      const color = STREAMS[cur.stream].color;
+      out.push(`<path d="M${x},${y1} V${y2}" stroke="${color}" stroke-width="2" stroke-dasharray="4 4" fill="none"/>
+        <circle cx="${x}" cy="${y1}" r="3" fill="${color}"/><circle cx="${x}" cy="${y2}" r="3" fill="${color}"/>`);
     });
   });
 
-  // 2) 인계: 보내는 카드 오른쪽 가운데 → 받는 카드 왼쪽 가운데 (날짜 사이 틈으로 꺾임, 화살촉)
-  const laneUse = {};
+  // 2) 인계 (화살표)
+  const lanes = {};
   handoffEdges().forEach((e) => {
-    const sk = `${e.from}-${e.day}`, tk = `${e.to}-${e.day + 1}`;
-    if (!set.has(sk) || !set.has(tk)) return;
-    const a = rect(sk), b = rect(tk);
-    if (!a || !b) return;
-    const lane = `${e.day}:${e.from}`;
-    if (!(lane in laneUse)) laneUse[lane] = Object.keys(laneUse).filter((k) => k.startsWith(`${e.day}:`)).length;
-    const gx = (a.r + b.l) / 2 + [0, -3, 3, -6, 6][laneUse[lane] % 5];
-    const sx = a.r, sy = a.cy, tx = b.l, ty = b.cy;
+    if (!visible(e.from, e.day) || !visible(e.to, e.day + 1)) return;
+    const A = cols[e.day], B = cols[e.day + 1];
+    const R1 = rows[e.from], R2 = rows[e.to];
+    const laneKey = `${e.day}:${e.from}`;
+    if (!(laneKey in lanes)) lanes[laneKey] = Object.keys(lanes).filter((k) => k.startsWith(`${e.day}:`)).length;
+    const sx = A.C + half, sy = R1.Y;
+    const tx = B.C - half, ty = R2.Y;
+    const off = lanes[laneKey] * LINE.LANE;
+    const senderDiv = !!taskOf(e.from, e.day)?.link && visible(e.from, e.day + 1);
+    const recvDiv = midChain(e.to, e.day + 1);
     const color = STREAMS[e.stream].color;
-    const dy = ty - sy, sg = Math.sign(dy);
-    const r = Math.min(4, Math.abs(dy) / 2, Math.max(gx - sx, 0));
-    const d = Math.abs(dy) < 1
-      ? `M${sx},${sy} H${tx - 8}`
-      : `M${sx},${sy} H${gx - r} Q${gx},${sy} ${gx},${sy + sg * r} V${ty - sg * r} Q${gx},${ty} ${gx + r},${ty} H${tx - 8}`;
-    out.push(`<path d="${d}" fill="none" stroke="${color}" stroke-width="2.5" stroke-linejoin="round"/>
-      <circle cx="${sx}" cy="${sy}" r="3.5" fill="${color}"/>
-      <path d="M${tx - 9},${ty - 6} L${tx},${ty} L${tx - 9},${ty + 6} Z" fill="${color}"/>`);
+    const end = [tx, ty];
+    const dir = 'right';
+    let pts;
+    if (Math.abs(ty - sy) < 1) pts = [[sx, sy], end];
+    else if (!recvDiv) { const bx = sx + LINE.BEND + off; pts = [[sx, sy], [bx, sy], [bx, ty], end]; }
+    else if (!senderDiv) { const bx = tx - LINE.BEND - off; pts = [[sx, sy], [bx, sy], [bx, ty], end]; }
+    else {
+      const bx1 = sx + LINE.BEND + off, bx2 = tx - LINE.BEND - off;
+      const cy = sy < ty ? R2.T + LINE.EDGE + off / 2 : R2.B - LINE.EDGE - off / 2;
+      pts = [[sx, sy], [bx1, sy], [bx1, cy], [bx2, cy], [bx2, ty], end];
+    }
+    // 화살촉 길이만큼 선을 짧게
+    const tail = pts.slice();
+    const [ex, ey2] = end;
+    tail[tail.length - 1] = dir === 'right' ? [ex - LINE.HEAD + 1, ey2] : dir === 'down' ? [ex, ey2 - LINE.HEAD + 1] : [ex, ey2 + LINE.HEAD - 1];
+    out.push(`<path d="${roundedPath(tail, LINE.RADIUS)}" fill="none" stroke="${color}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+      <circle cx="${sx}" cy="${sy}" r="3.5" fill="${color}"/>${arrowHead(end, dir, color)}`);
   });
   svg.innerHTML = out.join('');
 }
+
 window.addEventListener('resize', () => requestAnimationFrame(() => drawHandoffArrows(visibleSet())));
 
 // ---------------------------------------------------------------------------
@@ -877,7 +931,7 @@ function renderTimeline() {
   $('swimlane-body').innerHTML = `<svg id="handoff-arrows" class="handoff-arrows" aria-hidden="true"></svg>` + (visMembers.length ? visMembers.map((m) => {
     const tasks = MEMBER_TASKS[m.id] || [];
     const done = tasks.filter((t) => isDone(`${m.id}_d${t.day}`)).length;
-    return `<div class="grid-tl" style="${cols}">
+    return `<div class="grid-tl" data-row="${m.id}" style="${cols}">
       <div class="tl-sticky px-4 py-3 flex flex-col justify-center" style="grid-row:1; grid-column:1">${memberInfo(m, done, tasks.length)}</div>
       ${(() => {
         // 모든 타일은 날짜 칸 정중앙에 고정하고, 마감까지 이어지는 묶음 테두리는 같은 줄에 겹쳐 뒤에 그린다

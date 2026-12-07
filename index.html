@@ -201,7 +201,6 @@
     .task.tile.is-slip { border-color: var(--warn) !important; }
     .task.tile.is-mine { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--tile) 55%, #fff); }
     #swimlane-body .tl-cell { display: flex; align-items: center; justify-content: center; padding: 10px 4px; }
-    [data-cell] .task.tile::after { right: 50% !important; transform: translateX(50%); top: -14px !important; font-size: 11px !important; height: 18px !important; white-space: nowrap; }
     details > summary::-webkit-details-marker { display: none; }
     .row-card .task.tile, details summary .task.tile { margin: 0; flex: none; }
     /* 표 본문: 격자선 없이, 묶음(캡슐) + 회색 둥근 카드 */
@@ -223,14 +222,7 @@
     .task-mini.is-late { background: var(--danger-soft) !important; }
     [data-cell].link-hl .task { box-shadow: 0 0 0 2px var(--rail); }
     [data-cell].is-focus .task { box-shadow: 0 0 0 2px var(--text) !important; }
-    [data-cell].link-src .task::after, [data-cell].link-dst .task::after, [data-cell].link-co:not(.link-src):not(.link-dst) .task::after {
-      position: absolute; top: -10px; right: 8px; height: 20px; padding: 0 6px; border-radius: 5px; z-index: 3;
-      display: inline-flex; align-items: center; font-size: 12px; font-weight: 500; color: #fff; background: var(--rail);
-    }
-    [data-cell].link-src .task::after { content: "보냄 →"; }
-    [data-cell].link-dst .task::after { content: "← 받음"; }
-    [data-cell].link-src.link-dst .task::after { content: "받음·보냄"; }
-    [data-cell].link-co:not(.link-src):not(.link-dst) .task::after { content: "함께"; }
+    /* 관련 타일은 테두리만 강조 (보냄/받음/함께 표시는 화살표·점선으로 대신) */
     /* Compact card in the table: title + small icons; details live in the tooltip and side panel */
     .task-mini { padding: 8px 10px; gap: 6px; justify-content: flex-start; }
     .task-mini .task-text { font-size: 13px; line-height: 1.45; }
@@ -254,17 +246,6 @@
     .task.is-focusable:hover { border-color: var(--line-strong) !important; }
     .tl-cell.is-focus .task { box-shadow: 0 0 0 2px var(--text) !important; }
     .tl-cell.link-hl .task { box-shadow: 0 0 0 2px var(--rail); border-color: transparent !important; }
-    .tl-cell.link-src .task::after, .tl-cell.link-dst .task::after {
-      position: absolute; top: -10px; right: 8px; height: 20px; padding: 0 6px; border-radius: 5px;
-      display: inline-flex; align-items: center; font-size: 12px; font-weight: 500; color: #fff; background: var(--rail);
-    }
-    .tl-cell.link-src .task::after { content: "보냄 →"; }
-    .tl-cell.link-dst .task::after { content: "← 받음"; }
-    .tl-cell.link-src.link-dst .task::after { content: "받음·보냄"; }
-    .tl-cell.link-co:not(.link-src):not(.link-dst) .task::after {
-      content: "함께"; position: absolute; top: -10px; right: 8px; height: 20px; padding: 0 6px; border-radius: 5px;
-      display: inline-flex; align-items: center; font-size: 12px; font-weight: 500; color: #fff; background: var(--rail);
-    }
 
     /* Daily work vs. hard deadlines */
     .hard-tag, .slip-tag {
