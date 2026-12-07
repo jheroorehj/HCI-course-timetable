@@ -27,6 +27,9 @@ jobs:
         run: |
           mkdir _site
           cp -r index.html config.js js .nojekyll _site/
+          # 캐시 무효화: 배포마다 파일 주소에 커밋 버전을 붙여 옛 파일과 섞이지 않게 함
+          BUILD="${GITHUB_SHA::7}"
+          sed -i "s/__BUILD__/${BUILD}/g" _site/index.html _site/js/app.js
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

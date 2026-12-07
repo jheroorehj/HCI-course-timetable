@@ -1,5 +1,5 @@
-import { PROJECT, TRACKS, STREAMS, DAYS, DEFAULT_MEMBERS, MEMBER_TASKS, HANDOFFS, HANDOFF_STATUS } from './data.js';
-import { createStore, TABLES } from './store.js';
+import { PROJECT, TRACKS, STREAMS, DAYS, DEFAULT_MEMBERS, MEMBER_TASKS, HANDOFFS, HANDOFF_STATUS } from './data.js?v=__BUILD__';
+import { createStore, TABLES } from './store.js?v=__BUILD__';
 
 // ============================================================================
 // Utilities
