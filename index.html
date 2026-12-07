@@ -186,11 +186,18 @@
     .tl-cell.chain-last.end-hard::after { box-shadow: inset 0 0 0 3px var(--danger); background: var(--danger-soft); }
     .tl-cell.is-minor::before, .tl-cell.is-minor::after { opacity: .58; }
     #swimlane-body { position: relative; }
-    .handoff-links { position: absolute; inset: 0; z-index: 5; pointer-events: none; overflow: visible; }
-    .handoff-links g { opacity: .85; transition: opacity .15s var(--ease); }
-    .handoff-links g.fan { opacity: .3; }
-    .handoff-links.has-hl g { opacity: .12; }
-    .handoff-links.has-hl g.hl { opacity: 1; }
+        /* Handoff focus: related cards get a ring + 보냄/받음 badge, the rest fade */
+    .task { position: relative; }
+    #swimlane-body.linking .tl-cell:not(.link-hl) .task { opacity: .4; }
+    #swimlane-body.linking .tl-cell:not(.link-hl)::before, #swimlane-body.linking .tl-cell:not(.link-hl)::after { opacity: .3; }
+    .tl-cell.link-hl .task { box-shadow: 0 0 0 2px var(--rail); border-color: transparent !important; }
+    .tl-cell.link-src .task::after, .tl-cell.link-dst .task::after {
+      position: absolute; top: -10px; right: 8px; height: 20px; padding: 0 6px; border-radius: 5px;
+      display: inline-flex; align-items: center; font-size: 12px; font-weight: 500; color: #fff; background: var(--rail);
+    }
+    .tl-cell.link-src .task::after { content: "보냄 →"; }
+    .tl-cell.link-dst .task::after { content: "← 받음"; }
+    .tl-cell.link-src.link-dst .task::after { content: "받음·보냄"; }
 
     /* Daily work vs. hard deadlines */
     .hard-tag, .slip-tag {
@@ -366,7 +373,7 @@
         <span class="inline-flex items-center gap-2"><span class="legend-line"></span>마감까지 이어지는 업무</span>
         <span class="inline-flex items-center gap-2"><span class="legend-line" style="opacity:.58"></span>준비 업무</span>
         <span class="inline-flex items-center gap-2"><span class="legend-line" style="background:#b8b5ad"></span>끝낸 구간</span>
-        <span class="inline-flex items-center gap-2"><svg width="28" height="14" aria-hidden="true"><path d="M2,3 H12 Q16,3 16,7 V7 Q16,11 20,11 H26" fill="none" stroke="#52514e" stroke-width="2.5" stroke-linecap="round"/></svg>인계받는 선 <span class="t-3">— 카드에 올리면 강조</span></span>
+        <span class="inline-flex items-center gap-2"><svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>받는 인계 <span class="t-3">— 카드에 올리면 주고받는 카드만 강조</span></span>
         <span class="t-3">같은 색 = 함께 소통하며 진행하는 작업</span>
       </div>
 

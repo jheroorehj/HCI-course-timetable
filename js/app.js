@@ -456,6 +456,9 @@ function taskCard(memberId, t, { compact = false } = {}) {
     const end = chainEnd(memberId, t.day);
     chain = `<span class="chain-end inline-flex items-center gap-1" title="${esc(end.text)}까지 이어지는 업무">${icon('arrow', 'w-3 h-3')}${DAYS[end.day].label.split(' ')[0]}${end.day === DAYS.length - 1 ? ' 발표' : isHard(end) ? ` ${hardLabel(end)}` : ''}</span>`;
   }
+  const from = inboundFrom(memberId, t.day);
+  const inbound = from.length
+    ? `<span class="inline-flex items-center gap-1 text-[var(--text-2)]" title="${esc(from.map(memberName).join(', '))}에게서 받는 인계">${icon('inbox', 'w-3 h-3')}${esc(from.length > 2 ? `${memberName(from[0])} 외 ${from.length - 1}명` : from.map(memberName).join(', '))}</span>` : '';
   const flag = hard
     ? `<span class="hard-tag ${late ? 'is-late' : ''}" title="날짜를 넘기면 안 되는 마감">${icon('flag', 'w-3 h-3')}${late ? `${hardLabel(t)} 지남` : hardLabel(t)}</span>`
     : late ? `<span class="slip-tag" title="그날 끝낼 일이 밀렸습니다. 연결된 마감 전까지 끝내면 됩니다">밀림</span>` : '';
@@ -468,66 +471,53 @@ function taskCard(memberId, t, { compact = false } = {}) {
       <span class="task-meta">
         ${flag}
         <span class="inline-flex items-center gap-1.5">${trackDot(t.stream, 6)}${st.short}</span>
-        ${chain || handoff}${doneBy}
+        ${inbound}${chain || handoff}${doneBy}
       </span>
     </div>`;
 }
 
-// 마감·인계 지점에서 받는 사람의 다음 작업으로 이어지는 선 (데스크톱 타임테이블)
-function drawHandoffLinks() {
-  const body = $('swimlane-body');
-  const svg = $('handoff-links');
-  if (!svg || !body.offsetParent) return;
-  const box = body.getBoundingClientRect();
-  svg.setAttribute('width', box.width);
-  svg.setAttribute('height', box.height);
-  const paths = [];
-  const laneUse = {};
+// 인계 관계: 평소엔 카드에 글자로만("→ 받는 사람", "← 보낸 사람") 표시하고,
+// 카드에 마우스를 올리거나 포커스했을 때만 그 카드의 인계 선을 그린다.
+const handoffEdges = () => {
+  const edges = [];
   state.members.forEach((m) => {
     (MEMBER_TASKS[m.id] || []).forEach((t) => {
       if (!(t.handoffTo || t.handoffLabel) || t.day >= DAYS.length - 1) return;
       const to = t.handoffTo || state.members.map((x) => x.id).filter((id) => id !== m.id);
-      const src = body.querySelector(`[data-cell="${m.id}-${t.day}"]`);
-      if (!src) return;
-      const sr = src.getBoundingClientRect();
-      const col = t.day;
-      laneUse[col] = (laneUse[col] || 0) + 1;
-      const offset = [0, -4, 4, -8, 8][(laneUse[col] - 1) % 5];
-      const color = STREAMS[t.stream].color;
-      const dim = state.filterTrack && state.filterTrack !== t.stream;
-      to.forEach((rid) => {
-        const tgt = body.querySelector(`[data-cell="${rid}-${t.day + 1}"]`);
-        if (!tgt) return;
-        const tr = tgt.getBoundingClientRect();
-        const sx = sr.right - box.left - 16, sy = sr.top - box.top + 8;
-        const bx = sr.right - box.left + offset;
-        const onRail = tgt.classList.contains('chain') && !tgt.classList.contains('chain-start') && !tgt.classList.contains('chain-solo');
-        const tx = tr.left - box.left + (onRail ? 7 : 15), ty = tr.top - box.top + (onRail ? 30 : 8);
-        const dir = ty > sy ? 1 : -1;
-        const r = Math.min(6, Math.abs(ty - sy) / 2);
-        const d = Math.abs(ty - sy) < 1
-          ? `M${sx},${sy} H${tx}`
-          : `M${sx},${sy} H${bx - r} Q${bx},${sy} ${bx},${sy + dir * r} V${ty - dir * r} Q${bx},${ty} ${bx + r},${ty} H${tx}`;
-        paths.push(`<g class="${to.length > 2 ? 'fan' : ''}" data-src="${m.id}-${t.day}" data-tgt="${rid}-${t.day + 1}" ${dim ? 'style="opacity:.1"' : ''}><path d="${d}" fill="none" stroke="${color}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" stroke-opacity=".75"/>
-          <path d="M${tx - 5},${ty - 4} L${tx},${ty} L${tx - 5},${ty + 4}" fill="none" stroke="${color}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></g>`);
-      });
+      to.forEach((rid) => edges.push({ from: m.id, to: rid, day: t.day, stream: t.stream }));
     });
   });
-  svg.innerHTML = paths.join('');
+  return edges;
+};
+const inboundFrom = (memberId, day) => handoffEdges().filter((e) => e.to === memberId && e.day + 1 === day).map((e) => e.from);
+
+// 카드에 마우스를 올리거나 포커스하면, 선 대신 인계를 주고받는 카드만 강조하고 나머지는 흐리게 한다.
+function drawHandoffLinks(key = null) {
+  const body = $('swimlane-body');
+  if (!body) return;
+  body.querySelectorAll('.link-hl, .link-src, .link-dst').forEach((c) => c.classList.remove('link-hl', 'link-src', 'link-dst'));
+  body.classList.remove('linking');
+  if (!key) return;
+  const [mid, dayStr] = key.split('-');
+  const day = Number(dayStr);
+  const edges = handoffEdges().filter((e) => (e.from === mid && e.day === day) || (e.to === mid && e.day + 1 === day));
+  if (!edges.length) return;
+  edges.forEach((e) => {
+    body.querySelector(`[data-cell="${e.from}-${e.day}"]`)?.classList.add('link-hl', 'link-src');
+    body.querySelector(`[data-cell="${e.to}-${e.day + 1}"]`)?.classList.add('link-hl', 'link-dst');
+  });
+  body.classList.add('linking');
 }
-window.addEventListener('resize', () => requestAnimationFrame(drawHandoffLinks));
-document.addEventListener('mouseover', (e) => {
-  const svg = $('handoff-links');
-  if (!svg) return;
+const linkHover = (e) => {
   const cell = e.target.closest?.('#swimlane-body [data-cell]');
-  const key = cell?.dataset.cell;
-  if (svg.dataset.hl === (key || '')) return;
-  svg.dataset.hl = key || '';
-  const hits = key ? [...svg.querySelectorAll(`g[data-src="${key}"], g[data-tgt="${key}"]`)] : [];
-  svg.querySelectorAll('g.hl').forEach((g) => g.classList.remove('hl'));
-  hits.forEach((g) => g.classList.add('hl'));
-  svg.classList.toggle('has-hl', hits.length > 0);
-});
+  const key = cell?.dataset.cell || null;
+  const body = $('swimlane-body');
+  if (!body || body.dataset.key === (key || '')) return;
+  body.dataset.key = key || '';
+  drawHandoffLinks(key);
+};
+document.addEventListener('mouseover', linkHover);
+document.addEventListener('focusin', linkHover);
 
 function memberInfo(m, done, total) {
   const name = isAssigned(m)
@@ -565,7 +555,8 @@ function renderTimeline() {
     `<div class="tl-sticky px-4 py-3 text-[12px] t-3 flex items-center">핵심 목표</div>` +
     DAYS.map((d, i) => `<div class="tl-cell px-3 py-3 text-[12px] leading-snug t-2 flex items-start gap-1.5 ${i === ti ? 'is-today' : ''}"><span class="mt-1.5 inline-flex">${trackDot(d.stream, 6)}</span><span>${brk(d.gate)}</span></div>`).join('');
 
-  $('swimlane-body').innerHTML = `<svg id="handoff-links" class="handoff-links" aria-hidden="true"></svg>` + state.members.map((m) => {
+  $('swimlane-body').dataset.key = '';
+  $('swimlane-body').innerHTML = state.members.map((m) => {
     const tasks = MEMBER_TASKS[m.id] || [];
     const done = tasks.filter((t) => isDone(`${m.id}_d${t.day}`)).length;
     if (state.filterMember && state.filterMember !== m.id) return '';
@@ -585,7 +576,6 @@ function renderTimeline() {
     </div>`;
   }).join('');
 
-  requestAnimationFrame(drawHandoffLinks);
 
   // Mobile day view
   $('day-tabs').innerHTML = DAYS.map((d, i) => {
