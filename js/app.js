@@ -1,4 +1,4 @@
-import { PROJECT, TRACKS, DAYS, DEFAULT_MEMBERS, MEMBER_TASKS, HANDOFFS, HANDOFF_STATUS } from './data.js';
+import { PROJECT, TRACKS, STREAMS, DAYS, DEFAULT_MEMBERS, MEMBER_TASKS, HANDOFFS, HANDOFF_STATUS } from './data.js';
 import { createStore, TABLES } from './store.js';
 
 // ============================================================================
@@ -28,6 +28,7 @@ const ICONS = {
   user: '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
   copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
   dot: '<circle cx="12" cy="12" r="4" fill="currentColor"/>',
+  flag: '<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><path d="M4 22v-7"/>',
 };
 const icon = (name, cls = 'w-4 h-4') =>
   `<svg class="${cls} shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
@@ -93,6 +94,10 @@ const chainEnd = (memberId, day) => {
   while (t && t.link) t = tasks.find((x) => x.day === t.day + 1);
   return t;
 };
+// 반드시 지킬 마감: 12/13까지의 마감·인계. 12/14 발표 당일 업무는 일정 자체라 표시하지 않음
+const isHard = (t) => t.day < DAYS.length - 1 && (t.track === 'deadline' || !!(t.handoffTo || t.handoffLabel));
+const hardLabel = (t) => (t.track === 'deadline' ? '마감' : '인계 마감');
+const chainCritical = (memberId, day) => { const e = chainEnd(memberId, day); return !!e && isHard(e); };
 const isLinkedFromPrev = (memberId, day) => !!(MEMBER_TASKS[memberId] || []).find((x) => x.day === day - 1 && x.link);
 
 // ============================================================================
@@ -338,7 +343,7 @@ function statusTag(step) {
   const ic = s === 'received' ? 'check' : s === 'sent' ? 'send' : 'clock';
   return `<span class="tag tag-${s}">${icon(ic, 'w-3.5 h-3.5')}${HANDOFF_STATUS[s].label}</span>`;
 }
-const trackDot = (trackId, size = 8) => `<span class="dot" style="width:${size}px;height:${size}px;background:${TRACKS[trackId].color}" aria-hidden="true"></span>`;
+const trackDot = (streamId, size = 8) => `<span class="dot" style="width:${size}px;height:${size}px;background:${STREAMS[streamId].color}" aria-hidden="true"></span>`;
 
 function renderMe() {
   const body = $('me-body');
@@ -371,8 +376,10 @@ function renderMe() {
         <span class="flex items-start gap-3">
           <label class="check-hit" title="${done ? '완료 취소' : '완료로 표시'}"><input type="checkbox" class="task-checkbox !m-0" data-task-member="${state.me}" data-task-day="${t.day}" ${done ? 'checked' : ''} aria-label="${esc(t.text)}" /></label>
           <span class="min-w-0">
-            <span class="flex items-center gap-2 text-[12px] t-3">${trackDot(t.track)}<span class="${tag === '밀린 작업' ? 'text-[var(--danger)]' : ''}">${esc(tag)}</span><span class="num">${DAYS[t.day].label}</span></span>
-            <span class="task-text block mt-1" style="font-size:14px">${esc(t.text)}</span>
+            <span class="flex flex-wrap items-center gap-2 text-[12px] t-3">${trackDot(t.stream)}<span>${esc(tag)}</span><span class="num">${DAYS[t.day].label}</span></span>
+            <span class="task-text block mt-1" style="font-size:14px">${brk(t.text)}</span>
+            ${isHard(t) ? `<span class="hard-tag mt-1.5 ${!done && t.day < todayIndex() ? 'is-late' : ''}">${icon('flag', 'w-3 h-3')}${!done && t.day < todayIndex() ? `${hardLabel(t)} 지남` : `${hardLabel(t)} · ${DAYS[t.day].label}`}</span>`
+              : !done && t.day < todayIndex() ? `<span class="slip-tag mt-1.5">밀림 · ${(() => { const e = chainEnd(state.me, t.day); return e && e.day > t.day ? `${DAYS[e.day].label.split(' ')[0]} 마감 전까지` : '오늘 안에'; })()}</span>` : ''}
             ${(t.handoffTo || t.handoffLabel) ? `<span class="inline-flex items-center gap-1 mt-1 text-[12px] t-3">${icon('arrow', 'w-3 h-3')}${esc(t.handoffLabel || t.handoffTo.map(memberName).join(', '))}에게 인계</span>` : ''}
           </span>
         </span>
@@ -419,14 +426,14 @@ const chip = ({ active, label, attrs }) => `<button type="button" ${attrs} aria-
 function renderFilters() {
   $('track-filter-bar').innerHTML =
     chip({ active: !state.filterTrack, label: '전체', attrs: 'data-filter-track=""' }) +
-    Object.values(TRACKS).map((t) => chip({ active: state.filterTrack === t.id, attrs: `data-filter-track="${t.id}"`, label: `${trackDot(t.id)}${t.name}` })).join('');
+    Object.values(STREAMS).map((t) => chip({ active: state.filterTrack === t.id, attrs: `data-filter-track="${t.id}"`, label: `${trackDot(t.id)}${t.name}` })).join('');
 
   $('member-filter-bar').innerHTML =
     chip({ active: !state.filterMember, label: '전체', attrs: 'data-filter-member=""' }) +
     state.members.map((m) => chip({ active: state.filterMember === m.id, label: esc(memberName(m.id)) + (m.id === state.me ? ' <span class="t-3 font-normal">(나)</span>' : ''), attrs: `data-filter-member="${m.id}"` })).join('');
 
   const parts = [];
-  if (state.filterTrack) parts.push(TRACKS[state.filterTrack].name);
+  if (state.filterTrack) parts.push(STREAMS[state.filterTrack].name);
   if (state.filterMember) parts.push(memberName(state.filterMember));
   const sum = $('active-filter-summary');
   sum.textContent = parts.length ? `필터 · ${parts.join(' · ')}` : '';
@@ -437,29 +444,90 @@ function taskCard(memberId, t, { compact = false } = {}) {
   const id = `${memberId}_d${t.day}`;
   const c = state.checks[id];
   const done = !!c?.done;
-  const tr = TRACKS[t.track];
-  const dim = state.filterTrack && state.filterTrack !== t.track ? 'is-dim' : '';
+  const st = STREAMS[t.stream];
+  const ti = todayIndex();
+  const hard = isHard(t);
+  const late = !done && t.day < ti;
   const handoff = (t.handoffTo || t.handoffLabel)
     ? `<span class="inline-flex items-center gap-1">${icon('arrow', 'w-3 h-3')}${esc(t.handoffLabel || t.handoffTo.map(memberName).join(', '))}</span>` : '';
   const doneBy = done && c.by ? `<span class="inline-flex items-center gap-1" title="${esc(absTime(c.at))}">${icon('check', 'w-3 h-3')}${esc(c.by)}</span>` : '';
   let chain = '';
   if (t.link) {
     const end = chainEnd(memberId, t.day);
-    const kind = end.day === DAYS.length - 1 ? '발표' : end.track === 'deadline' ? '마감' : (end.handoffTo || end.handoffLabel) ? '인계' : '';
-    chain = `<span class="chain-end inline-flex items-center gap-1" title="${esc(end.text)}까지 이어지는 업무">${icon('arrow', 'w-3 h-3')}${DAYS[end.day].label.split(' ')[0]}${kind ? ` ${kind}` : ''}</span>`;
+    chain = `<span class="chain-end inline-flex items-center gap-1" title="${esc(end.text)}까지 이어지는 업무">${icon('arrow', 'w-3 h-3')}${DAYS[end.day].label.split(' ')[0]}${end.day === DAYS.length - 1 ? ' 발표' : isHard(end) ? ` ${hardLabel(end)}` : ''}</span>`;
   }
+  const flag = hard
+    ? `<span class="hard-tag ${late ? 'is-late' : ''}" title="날짜를 넘기면 안 되는 마감">${icon('flag', 'w-3 h-3')}${late ? `${hardLabel(t)} 지남` : hardLabel(t)}</span>`
+    : late ? `<span class="slip-tag" title="그날 끝낼 일이 밀렸습니다. 연결된 마감 전까지 끝내면 됩니다">밀림</span>` : '';
   return `
-    <div class="task ${done ? 'is-done' : ''} ${dim}">
+    <div class="task ${done ? 'is-done' : ''} ${hard ? 'is-hard' : ''} ${hard && late ? 'is-late' : ''}">
       <span class="flex items-start gap-2">
-        <label class="check-hit" title="${done ? '완료 취소' : '완료로 표시'}"><input type="checkbox" class="task-checkbox !m-0" data-task-member="${memberId}" data-task-day="${t.day}" ${done ? 'checked' : ''} aria-label="${esc(memberName(memberId))} ${DAYS[t.day].label} ${esc(t.text)}" /></label>
+        <label class="check-hit" title="${done ? '완료 취소' : '완료로 표시'}"><input type="checkbox" class="task-checkbox !m-0" data-task-member="${memberId}" data-task-day="${t.day}" ${done ? 'checked' : ''} aria-label="${esc(memberName(memberId))} ${DAYS[t.day].label} ${esc(t.text)}${hard ? `, ${hardLabel(t)}` : ''}" /></label>
         <span class="task-text" ${compact ? 'style="font-size:14px"' : ''}>${brk(t.text)}</span>
       </span>
       <span class="task-meta">
-        <span class="inline-flex items-center gap-1.5">${trackDot(t.track, 6)}${tr.short}</span>
+        ${flag}
+        <span class="inline-flex items-center gap-1.5">${trackDot(t.stream, 6)}${st.short}</span>
         ${chain || handoff}${doneBy}
       </span>
     </div>`;
 }
+
+// 마감·인계 지점에서 받는 사람의 다음 작업으로 이어지는 선 (데스크톱 타임테이블)
+function drawHandoffLinks() {
+  const body = $('swimlane-body');
+  const svg = $('handoff-links');
+  if (!svg || !body.offsetParent) return;
+  const box = body.getBoundingClientRect();
+  svg.setAttribute('width', box.width);
+  svg.setAttribute('height', box.height);
+  const paths = [];
+  const laneUse = {};
+  state.members.forEach((m) => {
+    (MEMBER_TASKS[m.id] || []).forEach((t) => {
+      if (!(t.handoffTo || t.handoffLabel) || t.day >= DAYS.length - 1) return;
+      const to = t.handoffTo || state.members.map((x) => x.id).filter((id) => id !== m.id);
+      const src = body.querySelector(`[data-cell="${m.id}-${t.day}"]`);
+      if (!src) return;
+      const sr = src.getBoundingClientRect();
+      const col = t.day;
+      laneUse[col] = (laneUse[col] || 0) + 1;
+      const offset = [0, -4, 4, -8, 8][(laneUse[col] - 1) % 5];
+      const color = STREAMS[t.stream].color;
+      const dim = state.filterTrack && state.filterTrack !== t.stream;
+      to.forEach((rid) => {
+        const tgt = body.querySelector(`[data-cell="${rid}-${t.day + 1}"]`);
+        if (!tgt) return;
+        const tr = tgt.getBoundingClientRect();
+        const sx = sr.right - box.left - 16, sy = sr.top - box.top + 8;
+        const bx = sr.right - box.left + offset;
+        const onRail = tgt.classList.contains('chain') && !tgt.classList.contains('chain-start') && !tgt.classList.contains('chain-solo');
+        const tx = tr.left - box.left + (onRail ? 7 : 15), ty = tr.top - box.top + (onRail ? 30 : 8);
+        const dir = ty > sy ? 1 : -1;
+        const r = Math.min(6, Math.abs(ty - sy) / 2);
+        const d = Math.abs(ty - sy) < 1
+          ? `M${sx},${sy} H${tx}`
+          : `M${sx},${sy} H${bx - r} Q${bx},${sy} ${bx},${sy + dir * r} V${ty - dir * r} Q${bx},${ty} ${bx + r},${ty} H${tx}`;
+        paths.push(`<g class="${to.length > 2 ? 'fan' : ''}" data-src="${m.id}-${t.day}" data-tgt="${rid}-${t.day + 1}" ${dim ? 'style="opacity:.1"' : ''}><path d="${d}" fill="none" stroke="${color}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" stroke-opacity=".75"/>
+          <path d="M${tx - 5},${ty - 4} L${tx},${ty} L${tx - 5},${ty + 4}" fill="none" stroke="${color}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></g>`);
+      });
+    });
+  });
+  svg.innerHTML = paths.join('');
+}
+window.addEventListener('resize', () => requestAnimationFrame(drawHandoffLinks));
+document.addEventListener('mouseover', (e) => {
+  const svg = $('handoff-links');
+  if (!svg) return;
+  const cell = e.target.closest?.('#swimlane-body [data-cell]');
+  const key = cell?.dataset.cell;
+  if (svg.dataset.hl === (key || '')) return;
+  svg.dataset.hl = key || '';
+  const hits = key ? [...svg.querySelectorAll(`g[data-src="${key}"], g[data-tgt="${key}"]`)] : [];
+  svg.querySelectorAll('g.hl').forEach((g) => g.classList.remove('hl'));
+  hits.forEach((g) => g.classList.add('hl'));
+  svg.classList.toggle('has-hl', hits.length > 0);
+});
 
 function memberInfo(m, done, total) {
   const name = isAssigned(m)
@@ -495,9 +563,9 @@ function renderTimeline() {
 
   $('gate-strip').innerHTML =
     `<div class="tl-sticky px-4 py-3 text-[12px] t-3 flex items-center">핵심 목표</div>` +
-    DAYS.map((d, i) => `<div class="tl-cell px-3 py-3 text-[12px] leading-snug t-2 flex items-start gap-1.5 ${i === ti ? 'is-today' : ''}"><span class="mt-1.5 inline-flex">${trackDot(d.track, 6)}</span><span>${brk(d.gate)}</span></div>`).join('');
+    DAYS.map((d, i) => `<div class="tl-cell px-3 py-3 text-[12px] leading-snug t-2 flex items-start gap-1.5 ${i === ti ? 'is-today' : ''}"><span class="mt-1.5 inline-flex">${trackDot(d.stream, 6)}</span><span>${brk(d.gate)}</span></div>`).join('');
 
-  $('swimlane-body').innerHTML = state.members.map((m) => {
+  $('swimlane-body').innerHTML = `<svg id="handoff-links" class="handoff-links" aria-hidden="true"></svg>` + state.members.map((m) => {
     const tasks = MEMBER_TASKS[m.id] || [];
     const done = tasks.filter((t) => isDone(`${m.id}_d${t.day}`)).length;
     if (state.filterMember && state.filterMember !== m.id) return '';
@@ -506,13 +574,18 @@ function renderTimeline() {
       ${tasks.map((t) => {
         const fromPrev = isLinkedFromPrev(m.id, t.day);
         const inChain = t.link || fromPrev;
-        const done = isDone(`${m.id}_d${t.day}`);
-        const cls = [t.day === ti ? 'is-today' : '', state.filterTrack && state.filterTrack !== t.track ? 'is-dim' : '', inChain ? 'chain' : '', t.link && !fromPrev ? 'chain-start' : '', !t.link && fromPrev ? 'chain-last' : '', done ? 'chain-done' : ''].join(' ');
-        const vars = inChain ? `style="${done ? '--rail: var(--accent);' : ''}${!t.link && t.track === 'deadline' && t.day !== DAYS.length - 1 ? '--end: var(--danger);' : ''}"` : '';
-        return `<div class="tl-cell flex ${cls}" ${vars}>${taskCard(m.id, t)}</div>`;
+        const solo = !inChain && isHard(t);
+        const isEnd = (inChain && !t.link) || solo;
+        const minor = inChain && !chainCritical(m.id, t.day);
+        const cls = [t.day === ti ? 'is-today' : '', state.filterTrack && state.filterTrack !== t.stream ? 'is-dim' : '',
+          inChain ? 'chain' : '', t.link && !fromPrev ? 'chain-start' : '', isEnd ? 'chain-last' : '', solo ? 'chain chain-solo' : '', minor ? 'is-minor' : '',
+          isEnd && isHard(t) ? 'end-hard' : ''].join(' ');
+        return `<div class="tl-cell flex ${cls}" data-cell="${m.id}-${t.day}" style="--rail:${isDone(`${m.id}_d${t.day}`) ? '#b8b5ad' : STREAMS[t.stream].color}">${taskCard(m.id, t)}</div>`;
       }).join('')}
     </div>`;
   }).join('');
+
+  requestAnimationFrame(drawHandoffLinks);
 
   // Mobile day view
   $('day-tabs').innerHTML = DAYS.map((d, i) => {
@@ -522,7 +595,7 @@ function renderTimeline() {
       <span class="text-[12px] ${active ? 'opacity-70' : 't-3'}">${i === ti ? '오늘' : d.label.split(' ')[1]}</span></button>`;
   }).join('');
   const d = DAYS[state.mobileDay];
-  $('day-gate').innerHTML = `<p class="flex items-center gap-2 text-[13px] t-2">${trackDot(d.track)}${esc(d.gate)}</p>`;
+  $('day-gate').innerHTML = `<p class="flex items-center gap-2 text-[13px] t-2">${trackDot(d.stream)}${esc(d.gate)}</p>`;
   $('day-list').innerHTML = state.members
     .filter((m) => !state.filterMember || state.filterMember === m.id)
     .map((m) => {
@@ -546,7 +619,7 @@ function renderHandoffs() {
     const isSender = state.me && h.from.includes(state.me);
     const isReceiver = state.me && h.to.includes(state.me);
     const memberMatch = !state.filterMember || h.from.includes(state.filterMember) || h.to.includes(state.filterMember);
-    const trackMatch = !state.filterTrack || state.filterTrack === h.track;
+    const trackMatch = !state.filterTrack || state.filterTrack === h.stream;
     const myTurn = (isSender && s === 'waiting') || (isReceiver && s === 'sent');
     const names = (ids) => ids.map((id) => `<span class="${id === state.me ? 'text-[var(--accent)] font-medium' : ''}">${esc(memberName(id))}</span>`).join(', ');
 
@@ -558,7 +631,7 @@ function renderHandoffs() {
     return `<button type="button" id="card-${h.step}" data-open-step="${h.step}" aria-label="STEP ${+h.step} ${esc(h.deliverable)}, ${HANDOFF_STATUS[s].label}. 상세 열기"
       class="task text-left !p-5 !gap-4 ${memberMatch && trackMatch ? '' : 'is-dim'} ${myTurn ? 'is-myturn' : ''}" style="border-radius:12px">
       <span class="flex items-center justify-between gap-2 w-full">
-        <span class="flex items-center gap-2 text-[12px] t-3">${trackDot(h.track)}<span class="mono">STEP ${+h.step}</span><span>${esc(h.time)}</span></span>
+        <span class="flex items-center gap-2 text-[12px] t-3">${trackDot(h.stream)}<span class="mono">STEP ${+h.step}</span><span>${esc(h.time)}</span></span>
         ${statusTag(h.step)}
       </span>
       <span class="block">
@@ -648,7 +721,7 @@ function renderDrawer() {
 
   $('drawer-head').innerHTML = `
     <div class="min-w-0">
-      <p class="flex items-center gap-2 text-[12px] t-3">${trackDot(h.track)}<span class="mono">STEP ${+h.step}</span><span>${esc(h.time)}</span></p>
+      <p class="flex items-center gap-2 text-[12px] t-3">${trackDot(h.stream)}<span class="mono">STEP ${+h.step}</span><span>${esc(h.time)}</span></p>
       <h2 id="drawer-title" class="mt-1 text-[18px] font-bold leading-snug">${esc(h.deliverable)}</h2>
     </div>
     <div class="flex items-center gap-1 shrink-0">

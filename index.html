@@ -166,22 +166,46 @@
     .tl-cell { padding: 16px 6px 6px; border-right: 1px solid var(--line); }
     .tl-cell:last-child { border-right: 0; }
     .tl-cell { position: relative; }
-    /* Chain rail: tasks bound to the same deadline/handoff share one continuous line along their top edge */
+    /* Chain rail: tasks of one work stream bound to the same deadline/handoff share one thick line
+       color = work stream (people who must talk to each other), strength = importance */
     .tl-cell.chain::before {
-      content: ""; position: absolute; z-index: 3; top: 7px; height: 2px; left: 0; right: -1px;
-      background: var(--rail, #7c7970);
+      content: ""; position: absolute; z-index: 3; top: 6px; height: 4px; left: 0; right: -1px;
+      background: var(--rail);
     }
-    .tl-cell.chain-start::before { left: 15px; border-radius: 2px 0 0 2px; }
+    .tl-cell.chain-start::before { left: 14px; border-radius: 4px 0 0 4px; }
+    .tl-cell.chain-last::before { right: 16px; border-radius: 0 4px 4px 0; }
+    .tl-cell.chain-solo::before { display: none; }
     .tl-cell.chain-start::after {
-      content: ""; position: absolute; z-index: 4; top: 5px; left: 12px; width: 6px; height: 6px; border-radius: 999px;
-      background: var(--rail, #7c7970);
+      content: ""; position: absolute; z-index: 4; top: 4px; left: 10px; width: 8px; height: 8px; border-radius: 999px;
+      background: var(--rail);
     }
-    .tl-cell.chain-last::before { right: 14px; border-radius: 0 2px 2px 0; }
     .tl-cell.chain-last::after {
-      content: ""; position: absolute; z-index: 4; top: 4px; right: 10px; width: 8px; height: 8px; border-radius: 999px;
-      background: var(--card); box-shadow: inset 0 0 0 2px var(--end, var(--text-2));
+      content: ""; position: absolute; z-index: 4; top: 2px; right: 8px; width: 12px; height: 12px; border-radius: 999px;
+      background: var(--card); box-shadow: inset 0 0 0 3px var(--rail);
     }
-    .tl-cell.chain-last.chain-done::after { background: var(--end, var(--text-2)); }
+    .tl-cell.chain-last.end-hard::after { box-shadow: inset 0 0 0 3px var(--danger); background: var(--danger-soft); }
+    .tl-cell.is-minor::before, .tl-cell.is-minor::after { opacity: .58; }
+    #swimlane-body { position: relative; }
+    .handoff-links { position: absolute; inset: 0; z-index: 5; pointer-events: none; overflow: visible; }
+    .handoff-links g { opacity: .85; transition: opacity .15s var(--ease); }
+    .handoff-links g.fan { opacity: .3; }
+    .handoff-links.has-hl g { opacity: .12; }
+    .handoff-links.has-hl g.hl { opacity: 1; }
+
+    /* Daily work vs. hard deadlines */
+    .hard-tag, .slip-tag {
+      display: inline-flex; align-items: center; gap: 3px; height: 20px; padding: 0 6px; border-radius: 5px;
+      font-size: 12px; font-weight: 500; white-space: nowrap;
+    }
+    .hard-tag { background: var(--danger-soft); color: var(--danger); }
+    .hard-tag.is-late { background: var(--danger); color: #fff; }
+    .slip-tag { background: var(--warn-soft); color: var(--warn); }
+    .task.is-hard { border-color: rgba(180, 68, 63, .28) !important; }
+    .task.is-hard.is-late { background: var(--danger-soft); }
+    .task.is-done.is-hard { border-color: transparent !important; }
+    .task.is-done .hard-tag { background: var(--raised); color: var(--text-3); }
+    .legend { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; font-size: 12px; color: var(--text-2); }
+    .legend-line { display: inline-block; width: 28px; height: 4px; border-radius: 4px; background: var(--text-2); vertical-align: middle; }
     .chain-end { color: var(--text-2); white-space: nowrap; }
     .is-today { background: var(--accent-wash); }
     .today-mark { position: relative; }
@@ -327,13 +351,23 @@
 
       <div class="px-6 pb-4 space-y-3 no-print">
         <div class="flex flex-col sm:flex-row sm:items-center gap-2">
-          <span class="text-[13px] t-3 w-14 shrink-0" id="track-filter-label">트랙</span>
+          <span class="text-[13px] t-3 w-14 shrink-0" id="track-filter-label">작업 흐름</span>
           <div id="track-filter-bar" role="group" aria-labelledby="track-filter-label" class="flex flex-nowrap sm:flex-wrap overflow-x-auto scroll-x items-center gap-2 -mx-6 px-6 sm:mx-0 sm:px-0 pb-1 sm:pb-0 [&>*]:shrink-0"></div>
         </div>
         <div class="flex flex-col sm:flex-row sm:items-center gap-2">
           <span class="text-[13px] t-3 w-14 shrink-0" id="member-filter-label">담당자</span>
           <div id="member-filter-bar" role="group" aria-labelledby="member-filter-label" class="flex flex-nowrap sm:flex-wrap overflow-x-auto scroll-x items-center gap-2 -mx-6 px-6 sm:mx-0 sm:px-0 pb-1 sm:pb-0 [&>*]:shrink-0"></div>
         </div>
+      </div>
+
+      <div class="px-6 pb-4 legend" aria-label="타임테이블 읽는 법">
+        <span class="inline-flex items-center gap-2"><span class="task-checkbox" style="width:14px;height:14px;cursor:default" aria-hidden="true"></span>그날 끝낼 일 <span class="t-3">— 밀려도 연결된 마감 전까지</span></span>
+        <span class="inline-flex items-center gap-2"><span class="hard-tag"><svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><path d="M4 22v-7"/></svg>마감</span>반드시 지킬 날짜</span>
+        <span class="inline-flex items-center gap-2"><span class="legend-line"></span>마감까지 이어지는 업무</span>
+        <span class="inline-flex items-center gap-2"><span class="legend-line" style="opacity:.58"></span>준비 업무</span>
+        <span class="inline-flex items-center gap-2"><span class="legend-line" style="background:#b8b5ad"></span>끝낸 구간</span>
+        <span class="inline-flex items-center gap-2"><svg width="28" height="14" aria-hidden="true"><path d="M2,3 H12 Q16,3 16,7 V7 Q16,11 20,11 H26" fill="none" stroke="#52514e" stroke-width="2.5" stroke-linecap="round"/></svg>인계받는 선 <span class="t-3">— 카드에 올리면 강조</span></span>
+        <span class="t-3">같은 색 = 함께 소통하며 진행하는 작업</span>
       </div>
 
       <!-- Desktop swimlanes -->
