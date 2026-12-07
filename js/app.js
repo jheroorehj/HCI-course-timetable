@@ -76,7 +76,8 @@ const state = {
   guest: false,
   filterTrack: null,
   filterMember: null,
-  focusCell: null,   // 카드를 눌러 관련 업무만 보는 중인 'm0-2' 형태의 키
+  focusCell: null,
+  myPanel: false,   // 카드를 눌러 관련 업무만 보는 중인 'm0-2' 형태의 키
   mobileDay: Math.min(Math.max(todayIndex(), 0), DAYS.length - 1),
   libFilter: 'all',
   openStep: null,
@@ -640,27 +641,27 @@ function taskInfo(memberId, t) {
   return { detail, hard, late, due: dueOf(memberId, t), end, endDue, co, fromIds, toIds, stream: STREAMS[t.stream] };
 }
 
-// 표 안의 작은 카드: 체크박스 + 제목(2줄) + 아이콘. 자세한 내용은 툴팁과 상세 패널에서
+// 표 안의 작은 정사각 타일: 작업 흐름의 연한 색, 완료 체크·마감 깃발만. 내용은 툴팁/상세 패널에서
 function miniCard(memberId, t) {
   const key = `${memberId}-${t.day}`;
   const done = isDone(`${memberId}_d${t.day}`);
   const info = taskInfo(memberId, t);
-  const ic = [
-    info.hard ? `<span class="mini-ic is-hard" aria-hidden="true">${icon('flag', 'w-3 h-3')}마감</span>` : '',
-    !info.hard && info.late && !done ? '<span class="mini-ic is-slip" aria-hidden="true">밀림</span>' : '',
-    info.co.length ? `<span class="mini-ic" aria-hidden="true">${icon('users', 'w-3 h-3')}${info.co.length}</span>` : '',
-    info.fromIds.length ? `<span class="mini-ic" aria-hidden="true">${icon('inbox', 'w-3 h-3')}</span>` : '',
-    info.toIds.length ? `<span class="mini-ic" aria-hidden="true">${icon('arrow', 'w-3 h-3')}</span>` : '',
-  ].join('');
+  const mine = memberId === state.me;
   return `
-    <div class="task task-mini ${done ? 'is-done' : ''} ${info.hard ? 'is-hard' : ''} ${info.hard && info.late && !done ? 'is-late' : ''} is-focusable" data-focus="${key}" tabindex="0"
-      aria-label="${esc(memberName(memberId))} ${DAYS[t.day].label} ${esc(t.text)}${info.hard ? `, 마감 ${esc(info.due)}` : ''}. 눌러서 상세 보기">
-      <span class="flex items-start gap-2">
-        <label class="check-hit" title="${done ? '완료 취소' : '완료로 표시'}"><input type="checkbox" class="task-checkbox !m-0" data-task-member="${memberId}" data-task-day="${t.day}" ${done ? 'checked' : ''} aria-label="${esc(t.text)} 완료" /></label>
-        <span class="task-text clamp-2">${brk(t.text)}</span>
-      </span>
-      ${ic ? `<span class="mini-icons">${ic}</span>` : ''}
+    <div class="task tile ${done ? 'is-done' : ''} ${info.hard ? 'is-hard' : ''} ${info.late && !done ? (info.hard ? 'is-late' : 'is-slip') : ''} ${mine ? 'is-mine' : ''}"
+      style="--tile:${info.stream.color}" data-focus="${key}" tabindex="0" role="button"
+      aria-label="${esc(memberName(memberId))} ${DAYS[t.day].label} ${esc(t.text)}${info.hard ? `, 마감 ${esc(info.due)}` : ''}${done ? ', 완료' : ''}">
+      ${done ? icon('check', 'w-5 h-5') : info.hard ? icon('flag', 'w-4 h-4') : ''}
     </div>`;
+}
+
+// 모바일 날짜별 목록: 타일 + 제목 한 줄
+function rowCard(memberId, t) {
+  const done = isDone(`${memberId}_d${t.day}`);
+  const info = taskInfo(memberId, t);
+  return `<div class="row-card flex items-center gap-3">${miniCard(memberId, t)}
+    <div class="min-w-0"><p class="text-[14px] leading-snug ${done ? 'line-through t-3' : ''}">${esc(t.text)}</p>
+    ${info.hard ? `<p class="text-[12px] text-[var(--danger)] mt-0.5">마감 · ${esc(info.due)}</p>` : ''}</div></div>`;
 }
 
 // ----- tooltip -----
@@ -680,7 +681,7 @@ function showTip(card) {
       ${info.fromIds.length ? `<dt class="text-white/60">받음</dt><dd>${esc(names(info.fromIds))}</dd>` : ''}
       ${info.toIds.length ? `<dt class="text-white/60">넘김</dt><dd>${esc(t.handoffLabel || names(info.toIds))}</dd>` : ''}
     </dl>
-    <p class="mt-2 text-[12px] text-white/60">눌러서 상세 보기</p>`;
+    <p class="mt-2 text-[12px] text-white/60">${mid === state.me ? '눌러서 상세 보기' : '눌러서 관련 업무 보기'}</p>`;
   tip.classList.remove('hidden');
   const r = card.getBoundingClientRect();
   const tw = tip.offsetWidth, th = tip.offsetHeight;
@@ -693,13 +694,7 @@ function showTip(card) {
 function hideTip() { $('tip')?.classList.add('hidden'); }
 
 // ----- detail panel (카드 클릭) -----
-function renderTaskPanel() {
-  const panel = $('task-panel');
-  if (!panel) return;
-  if (!state.focusCell) { panel.classList.add('hidden'); return; }
-  const [mid, dStr] = state.focusCell.split('-');
-  const t = taskOf(mid, Number(dStr));
-  if (!t) { panel.classList.add('hidden'); return; }
+function taskDetailHTML(mid, t) {
   const info = taskInfo(mid, t);
   const done = isDone(`${mid}_d${t.day}`);
   const c = state.checks[`${mid}_d${t.day}`];
@@ -729,18 +724,7 @@ function renderTaskPanel() {
         <p class="mt-1 text-[16px] font-bold">${esc(info.due)}</p>
         ${info.endDue ? `<p class="mt-1 text-[13px] t-2">밀리더라도 늦어도 <span class="font-medium text-[var(--text)]">${esc(info.endDue)}</span> 전까지</p>` : ''}</div>`;
 
-  panel.dataset.side = t.day >= 4 ? 'left' : 'right';
-  panel.classList.remove('hidden');
-  panel.innerHTML = `
-    <div class="sticky top-0 bg-[var(--card)] px-5 pt-5 pb-4 border-b border-[var(--line)] flex items-start justify-between gap-3">
-      <div class="min-w-0">
-        <p class="flex items-center gap-1.5 text-[12px] t-3"><span class="dot" style="background:${info.stream.color}"></span>${esc(info.stream.name)} · ${esc(memberName(mid))} · ${DAYS[t.day].label}</p>
-        <h2 id="task-panel-title" class="mt-1 text-[18px] font-bold leading-snug">${esc(t.text)}</h2>
-        <p class="mt-1 text-[13px] t-3">${esc(getMember(mid)?.role || '')}</p>
-      </div>
-      <button type="button" data-action="clear-focus" class="btn btn-ghost btn-icon shrink-0" aria-label="상세 닫기">${icon('x', 'w-[18px] h-[18px]')}</button>
-    </div>
-    <div class="px-5 py-4 space-y-5">
+  return `    <div class="px-5 py-4 space-y-5">
       <label class="flex items-center gap-3 cursor-pointer">
         <input type="checkbox" class="task-checkbox" data-task-member="${mid}" data-task-day="${t.day}" ${done ? 'checked' : ''} />
         <span class="text-[14px]">${done ? `완료 · ${esc(c?.by || '')}` : '완료로 표시'}</span>
@@ -757,8 +741,57 @@ function renderTaskPanel() {
     </div>`;
 }
 
+// 상세 패널: 내 타일을 누르거나(과업 1개) 내 이름을 누르면(내 과업 전체) 열린다
+function renderTaskPanel() {
+  const panel = $('task-panel');
+  if (!panel) return;
+  if (state.myPanel && state.me) {
+    const tasks = MEMBER_TASKS[state.me] || [];
+    const ti = todayIndex();
+    panel.dataset.side = 'right';
+    panel.classList.remove('hidden');
+    panel.innerHTML = `
+      <div class="sticky top-0 z-10 bg-[var(--card)] px-5 pt-5 pb-4 border-b border-[var(--line)] flex items-start justify-between gap-3">
+        <div class="min-w-0">
+          <p class="text-[12px] t-3">내 과업 상세</p>
+          <h2 id="task-panel-title" class="mt-1 text-[18px] font-bold">${esc(meName())}</h2>
+          <p class="mt-1 text-[13px] t-3">${esc(getMember(state.me)?.role || '')}</p>
+        </div>
+        <button type="button" data-action="close-panel" class="btn btn-ghost btn-icon shrink-0" aria-label="상세 닫기">${icon('x', 'w-[18px] h-[18px]')}</button>
+      </div>
+      ${tasks.map((t) => `
+        <details class="border-b border-[var(--line)] group" ${t.day === Math.max(0, Math.min(ti, DAYS.length - 1)) ? 'open' : ''}>
+          <summary class="px-5 py-3 flex items-center gap-3 cursor-pointer list-none">
+            ${miniCard(state.me, t).replace('tabindex="0" role="button"', 'tabindex="-1"').replace(/data-focus="[^"]*"/, '')}
+            <span class="min-w-0 flex-1"><span class="block text-[12px] t-3">${DAYS[t.day].label}${t.day === ti ? ' · 오늘' : ''}</span>
+              <span class="block text-[14px] font-medium leading-snug">${esc(t.text)}</span></span>
+          </summary>
+          ${taskDetailHTML(state.me, t)}
+        </details>`).join('')}`;
+    return;
+  }
+  const [mid, dStr] = (state.focusCell || '').split('-');
+  const t = state.focusCell && mid === state.me ? taskOf(mid, Number(dStr)) : null;
+  if (!t) { panel.classList.add('hidden'); return; }
+  const info = taskInfo(mid, t);
+  panel.dataset.side = t.day >= 4 ? 'left' : 'right';
+  panel.classList.remove('hidden');
+  panel.innerHTML = `
+    <div class="sticky top-0 z-10 bg-[var(--card)] px-5 pt-5 pb-4 border-b border-[var(--line)] flex items-start justify-between gap-3">
+      <div class="min-w-0">
+        <p class="flex items-center gap-1.5 text-[12px] t-3"><span class="dot" style="background:${info.stream.color}"></span>${esc(info.stream.name)} · ${esc(memberName(mid))} · ${DAYS[t.day].label}</p>
+        <h2 id="task-panel-title" class="mt-1 text-[18px] font-bold leading-snug">${esc(t.text)}</h2>
+        <p class="mt-1 text-[13px] t-3">${esc(getMember(mid)?.role || '')}</p>
+      </div>
+      <button type="button" data-action="clear-focus" class="btn btn-ghost btn-icon shrink-0" aria-label="상세 닫기">${icon('x', 'w-[18px] h-[18px]')}</button>
+    </div>
+    ${taskDetailHTML(mid, t)}`;
+}
+
 function memberInfo(m, done, total) {
-  const name = isAssigned(m)
+  const name = m.id === state.me
+    ? `<button type="button" data-action="my-panel" class="text-[14px] font-bold truncate underline decoration-dotted underline-offset-4 hover:text-[var(--accent)] cursor-pointer" title="내 과업 상세 보기">${esc(m.name || m.label)}</button>`
+    : isAssigned(m)
     ? `<span class="text-[14px] font-bold truncate">${esc(m.name)}</span>`
     : `<span class="text-[14px] font-medium t-3 truncate">${esc(m.label)}</span>`;
   const tags = [
@@ -896,7 +929,7 @@ function renderTimeline() {
     if (!t || !has(`${m.id}-${t.day}`)) return '';
     return `<div>
       <div class="flex items-center gap-1.5 mb-1.5"><span class="text-[13px] font-bold">${esc(memberName(m.id))}</span>${m.id === state.me ? '<span class="tag tag-me">나</span>' : ''}<span class="text-[12px] t-3 truncate">${esc(m.role)}</span></div>
-      ${miniCard(m.id, t)}</div>`;
+      ${rowCard(m.id, t)}</div>`;
   }).join('');
   $('day-list').innerHTML = list || `<p class="py-8 text-center text-[14px] t-3">이 날짜에는 해당 업무가 없습니다.</p>`;
 }
@@ -1270,6 +1303,7 @@ function bindEvents() {
       if (!$('team-modal').classList.contains('hidden')) closeTeamModal();
       else if (!$('me-modal').classList.contains('hidden')) { if (state.me || state.guest) closeMeModal(); }
       else if (state.openStep) closeDrawer();
+      else if (state.myPanel) { state.myPanel = false; renderAll(); }
       else if (state.focusCell) { state.focusCell = null; renderAll(); }
     }
     if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('[data-focus]')) {
@@ -1296,6 +1330,7 @@ function bindEvents() {
       const card = e.target.closest('[data-focus]');
       if (card) {
         hideTip();
+        state.myPanel = false;
         state.focusCell = state.focusCell === card.dataset.focus ? null : card.dataset.focus;
         renderAll();
         if (state.focusCell) $('task-panel').focus({ preventScroll: true });
@@ -1312,6 +1347,8 @@ function bindEvents() {
     if ('filterTrack' in d) { state.focusCell = null; state.filterTrack = state.filterTrack === d.filterTrack ? null : (d.filterTrack || null); renderAll(); }
     else if ('filterMember' in d) { state.focusCell = null; state.filterMember = state.filterMember === d.filterMember ? null : (d.filterMember || null); renderAll(); }
     else if (d.action === 'clear-focus') { state.focusCell = null; renderAll(); }
+    else if (d.action === 'my-panel') { state.focusCell = null; state.myPanel = !state.myPanel; renderAll(); if (state.myPanel) $('task-panel').focus({ preventScroll: true }); }
+    else if (d.action === 'close-panel') { state.myPanel = false; renderAll(); }
     else if ('mobileDay' in d) { state.mobileDay = Number(d.mobileDay); renderTimeline(); }
     else if ('openStep' in d) openDrawer(d.openStep);
     else if ('setStatus' in d) setHandoffStatus(state.openStep, d.setStatus);
