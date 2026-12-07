@@ -518,6 +518,40 @@ const linkHover = (e) => {
 document.addEventListener('mouseover', linkHover);
 document.addEventListener('focusin', linkHover);
 
+// 필터·관련 업무 보기 중일 때만, 보이는 카드끼리 인계 화살표를 그린다 (기본 화면은 화살표 없음)
+function drawHandoffArrows(set) {
+  const body = $('swimlane-body');
+  const svg = $('handoff-arrows');
+  if (!svg) return;
+  if (!set || !body.offsetParent) { svg.innerHTML = ''; return; }
+  const box = body.getBoundingClientRect();
+  svg.setAttribute('width', box.width);
+  svg.setAttribute('height', box.height);
+  const out = [];
+  handoffEdges().forEach((e) => {
+    const sk = `${e.from}-${e.day}`, tk = `${e.to}-${e.day + 1}`;
+    if (!set.has(sk) || !set.has(tk)) return;
+    const sc = body.querySelector(`[data-cell="${sk}"] .task`);
+    const tc = body.querySelector(`[data-cell="${tk}"] .task`);
+    if (!sc || !tc) return;
+    const sr = sc.getBoundingClientRect(), tr = tc.getBoundingClientRect();
+    const sx = sr.right - box.left, sy = sr.top - box.top + 28;
+    const tx = tr.left - box.left - 1, ty = tr.top - box.top + 28;
+    const gx = (sx + tx) / 2;
+    const color = STREAMS[e.stream].color;
+    const dy = ty - sy;
+    const r = Math.min(4, Math.abs(dy) / 2, (gx - sx));
+    const d = Math.abs(dy) < 1
+      ? `M${sx},${sy} H${tx - 8}`
+      : `M${sx},${sy} H${gx - r} Q${gx},${sy} ${gx},${sy + Math.sign(dy) * r} V${ty - Math.sign(dy) * r} Q${gx},${ty} ${gx + r},${ty} H${tx - 8}`;
+    out.push(`<path d="${d}" fill="none" stroke="${color}" stroke-width="2.5" stroke-linejoin="round"/>
+      <circle cx="${sx}" cy="${sy}" r="3.5" fill="${color}"/>
+      <path d="M${tx - 9},${ty - 6} L${tx},${ty} L${tx - 9},${ty + 6} Z" fill="${color}"/>`);
+  });
+  svg.innerHTML = out.join('');
+}
+window.addEventListener('resize', () => requestAnimationFrame(() => drawHandoffArrows(visibleSet())));
+
 function memberInfo(m, done, total) {
   const name = isAssigned(m)
     ? `<span class="text-[14px] font-bold truncate">${esc(m.name)}</span>`
@@ -589,10 +623,9 @@ function renderTimeline() {
   const ti = todayIndex();
   const set = visibleSet();
   const has = (key) => !set || set.has(key);
-  const visDays = DAYS.map((_, i) => i).filter((i) => !set || state.members.some((m) => set.has(`${m.id}-${i}`)));
+  const visDays = DAYS.map((_, i) => i); // 날짜 열은 항상 고정
   const visMembers = state.members.filter((m) => !set || DAYS.some((_, i) => set.has(`${m.id}-${i}`)));
-  const cols = `grid-template-columns: 208px repeat(${Math.max(visDays.length, 1)}, minmax(0, 1fr))`;
-  $('tl-inner').style.minWidth = `${208 + Math.max(visDays.length, 1) * 140}px`;
+  const cols = '';
   renderFocusBar();
 
   $('day-header').style.cssText = cols;
@@ -616,7 +649,7 @@ function renderTimeline() {
     visDays.map((i) => { const d = DAYS[i]; return `<div class="tl-cell px-3 py-3 text-[12px] leading-snug t-2 flex items-start gap-1.5 ${i === ti ? 'is-today' : ''}"><span class="mt-1.5 inline-flex">${trackDot(d.stream, 6)}</span><span>${brk(d.gate)}</span></div>`; }).join('');
 
   $('swimlane-body').dataset.key = '';
-  $('swimlane-body').innerHTML = visMembers.length ? visMembers.map((m) => {
+  $('swimlane-body').innerHTML = `<svg id="handoff-arrows" class="handoff-arrows" aria-hidden="true"></svg>` + (visMembers.length ? visMembers.map((m) => {
     const tasks = MEMBER_TASKS[m.id] || [];
     const done = tasks.filter((t) => isDone(`${m.id}_d${t.day}`)).length;
     return `<div class="grid-tl" style="${cols}">
@@ -624,7 +657,7 @@ function renderTimeline() {
       ${visDays.map((day) => {
         const t = tasks.find((x) => x.day === day);
         const key = `${m.id}-${day}`;
-        if (!t || !has(key)) return `<div class="tl-cell ${day === ti ? 'is-today' : ''}"></div>`;
+        if (!t || !has(key)) return `<div class="tl-cell is-hidden ${day === ti ? 'is-today' : ''}"></div>`;
         const prevIn = isLinkedFromPrev(m.id, day) && has(`${m.id}-${day - 1}`);
         const nextIn = !!t.link && has(`${m.id}-${day + 1}`);
         const inChain = prevIn || nextIn;
@@ -636,8 +669,9 @@ function renderTimeline() {
         return `<div class="tl-cell flex ${cls}" data-cell="${key}" style="--rail:${isDone(`${m.id}_d${day}`) ? '#b8b5ad' : STREAMS[t.stream].color}">${taskCard(m.id, t, { focusable: true })}</div>`;
       }).join('')}
     </div>`;
-  }).join('') : `<p class="px-6 py-12 text-center text-[14px] t-3">조건에 맞는 업무가 없습니다.</p>`;
+  }).join('') : `<p class="px-6 py-12 text-center text-[14px] t-3">조건에 맞는 업무가 없습니다.</p>`);
   if (state.focusCell) requestAnimationFrame(() => drawHandoffLinks(state.focusCell));
+  requestAnimationFrame(() => drawHandoffArrows(set));
 
   // Mobile day view
   $('day-tabs').innerHTML = DAYS.map((d, i) => {
