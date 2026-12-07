@@ -202,6 +202,7 @@
     .task.tile.is-mine { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--tile) 55%, #fff); }
     #swimlane-body .tl-cell { display: flex; align-items: center; justify-content: center; padding: 10px 4px; }
     details > summary::-webkit-details-marker { display: none; }
+    #lib-list > li { border-bottom: 1px solid var(--line); }
     .row-card .task.tile, details summary .task.tile { margin: 0; flex: none; }
     /* 표 본문: 격자선 없이, 묶음(캡슐) + 회색 둥근 카드 */
     #swimlane-body .tl-cell { border-right: 0; padding: 10px 6px; background-image: none; }
@@ -324,7 +325,6 @@
         <a href="#sec-timeline" class="btn btn-ghost btn-sm">타임테이블</a>
         <a href="#sec-handoff" class="btn btn-ghost btn-sm">인계</a>
         <a href="#sec-library" class="btn btn-ghost btn-sm">자료실</a>
-        <a href="#sec-activity" class="btn btn-ghost btn-sm">활동</a>
       </nav>
       <div class="ml-auto flex items-center gap-2">
         <span id="sync-status" class="inline-flex items-center gap-2 text-[13px] t-3 px-2" role="status" aria-live="polite">연결 중</span>
@@ -342,7 +342,6 @@
       <a href="#sec-timeline" class="btn btn-ghost btn-sm shrink-0">타임테이블</a>
       <a href="#sec-handoff" class="btn btn-ghost btn-sm shrink-0">인계</a>
       <a href="#sec-library" class="btn btn-ghost btn-sm shrink-0">자료실</a>
-      <a href="#sec-activity" class="btn btn-ghost btn-sm shrink-0">활동</a>
     </nav>
   </div>
 
@@ -456,8 +455,8 @@
       </div>
     </section>
 
-    <!-- Library + Activity -->
-    <div class="grid grid-cols-1 xl:grid-cols-[1fr_380px] gap-6 items-start">
+    <!-- Library (full width) -->
+    <div>
       <section id="sec-library" aria-labelledby="lib-title" class="panel">
         <div class="panel-head">
           <div>
@@ -466,16 +465,9 @@
           </div>
           <span id="lib-count" class="mono text-[12px] t-3"></span>
         </div>
-        <form id="lib-form" class="mx-6 mb-4 p-4 well grid grid-cols-1 md:grid-cols-[1fr_1fr_160px] gap-3 items-end no-print" novalidate></form>
+        <form id="lib-form" class="mx-6 mb-4 p-4 well grid grid-cols-1 md:grid-cols-[1fr_1fr_200px] gap-3 items-end no-print" novalidate></form>
         <div class="px-6 pb-3 flex flex-nowrap sm:flex-wrap overflow-x-auto scroll-x gap-2 [&>*]:shrink-0" id="lib-filter" role="group" aria-label="자료 분류"></div>
-        <ul id="lib-list" class="rule divide-y divide-[var(--line)]" aria-live="polite"></ul>
-      </section>
-
-      <section id="sec-activity" aria-labelledby="act-title" class="panel xl:sticky xl:top-20">
-        <div class="panel-head">
-          <h2 id="act-title" class="panel-title">팀 활동</h2>
-        </div>
-        <ol id="activity-list" class="rule max-h-[560px] overflow-y-auto"></ol>
+        <ul id="lib-list" class="rule grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3" aria-live="polite"></ul>
       </section>
     </div>
 

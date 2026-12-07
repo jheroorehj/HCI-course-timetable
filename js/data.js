@@ -43,13 +43,14 @@ export const DAYS = [
 
 // name이 비어 있으면 "미배정" — 팀장이 사이트의 [팀 구성] 화면에서 이름을 배정합니다.
 // label은 배정 전까지 화면에 대신 표시되는 역할명입니다.
+// 표의 줄 순서: 팀장 → QA(디자인 확정을 팀장과 함께) → 기획 → 주연 → 촬영 → 편집
 export const DEFAULT_MEMBERS = [
   { id: 'm0', name: '장영웅', label: '팀장',     role: '팀장·디자인·발표·감독', leader: true },
-  { id: 'm1', name: '',       label: '기획 담당', role: '시나리오·콘티·대본·Q&A' },
-  { id: 'm2', name: '',       label: '주연 담당', role: '주연·나레이션·음향·타임키핑' },
-  { id: 'm3', name: '',       label: '촬영 담당', role: '조연·촬영·현장 진행' },
-  { id: 'm4', name: '',       label: '편집 담당', role: '영상 편집·UI 합성' },
   { id: 'm5', name: '',       label: 'QA 담당',   role: 'QA·시연 캡처·최종 제출' },
+  { id: 'm1', name: '',       label: '기획 담당', role: '시나리오·콘티·대본·Q&A' },
+  { id: 'm2', name: '',       label: '주연 담당', role: '주연·나레이션·음향' },
+  { id: 'm3', name: '',       label: '촬영 담당', role: '조연·스마트폰 촬영' },
+  { id: 'm4', name: '',       label: '편집 담당', role: '영상 편집·UI 합성' },
 ];
 
 // link: true → 다음 날 작업과 이어지는 업무 (마감·인계까지 한 줄로 연결해 표시)

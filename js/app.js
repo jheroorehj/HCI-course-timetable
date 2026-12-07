@@ -549,10 +549,12 @@ function placeTodayBand(ti) {
   const head = $('day-header')?.children[ti + 1];
   body.querySelector('.today-band')?.remove();
   if (!head || ti < 0 || ti >= DAYS.length || !body.offsetParent) return;
+  // 헤더 칸과 같은 기준(화면 좌표)으로 계산해야 열과 정확히 겹친다
+  const hr = head.getBoundingClientRect(), br = body.getBoundingClientRect();
   const band = document.createElement('div');
   band.className = 'today-band';
-  band.style.left = `${head.offsetLeft}px`;
-  band.style.width = `${head.offsetWidth}px`;
+  band.style.left = `${hr.left - br.left}px`;
+  band.style.width = `${hr.width}px`;
   body.prepend(band);
 }
 
@@ -669,7 +671,7 @@ function drawHandoffArrows(set) {
   svg.innerHTML = out.join('');
 }
 
-window.addEventListener('resize', () => requestAnimationFrame(() => drawHandoffArrows(visibleSet())));
+window.addEventListener('resize', () => requestAnimationFrame(() => { placeTodayBand(todayIndex()); drawHandoffArrows(visibleSet()); }));
 
 // ---------------------------------------------------------------------------
 // 과업 정보 (툴팁·상세 패널 공통)
@@ -1218,11 +1220,12 @@ function renderLibrary() {
   }
   $('lib-list').innerHTML = list.length
     ? list.map((i) => itemRow(i, { showStep: true, boxed: false })).join('')
-    : `<li class="px-6 py-12 text-center text-[14px] t-3">아직 공유된 자료가 없습니다. 위에서 링크나 파일을 올리면 팀 전체가 볼 수 있습니다.</li>`;
+    : `<li class="col-span-full px-6 py-12 text-center text-[14px] t-3">아직 공유된 자료가 없습니다. 위에서 링크나 파일을 올리면 팀 전체가 볼 수 있습니다.</li>`;
 }
 
 function renderActivity() {
   const el = $('activity-list');
+  if (!el) return; // 팀 활동 섹션은 화면에서 뺐다 (기록 자체는 계속 저장)
   if (!state.loaded) {
     el.innerHTML = [1, 2, 3, 4].map(() => '<li class="px-6 py-3"><div class="skeleton h-8"></div></li>').join('');
     return;
