@@ -734,7 +734,7 @@ function showTip(card) {
       ${info.fromIds.length ? `<dt class="text-white/60">받음</dt><dd>${esc(names(info.fromIds))}</dd>` : ''}
       ${info.toIds.length ? `<dt class="text-white/60">넘김</dt><dd>${esc(t.handoffLabel || names(info.toIds))}</dd>` : ''}
     </dl>
-    <p class="mt-2 text-[12px] text-white/60">${mid === state.me ? '눌러서 상세 보기' : '눌러서 관련 업무 보기'}</p>`;
+    <p class="mt-2 text-[12px] text-white/60">눌러서 상세 보기</p>`;
   tip.classList.remove('hidden');
   const r = card.getBoundingClientRect();
   const tw = tip.offsetWidth, th = tip.offsetHeight;
@@ -824,7 +824,7 @@ function renderTaskPanel() {
     return;
   }
   const [mid, dStr] = (state.focusCell || '').split('-');
-  const t = state.focusCell && mid === state.me ? taskOf(mid, Number(dStr)) : null;
+  const t = state.focusCell ? taskOf(mid, Number(dStr)) : null; // 누구의 타일이든 상세를 보여준다
   if (!t) { panel.classList.add('hidden'); return; }
   const info = taskInfo(mid, t);
   panel.dataset.side = t.day >= 4 ? 'left' : 'right';
