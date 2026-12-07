@@ -293,7 +293,7 @@ async function addComment(step, body) {
 }
 
 async function resetChecks() {
-  const done = Object.values(state.checks).filter((c) => c.done).length;
+  const done = Object.entries(MEMBER_TASKS).reduce((n, [id, ts]) => n + ts.filter((t) => isDone(`${id}_d${t.day}`)).length, 0); // 지금 있는 업무만 센다
   if (!done) { toast('초기화할 체크가 없습니다.'); return; }
   if (!confirm(`완료 체크 ${done}개를 모두 해제합니다.\n팀원 전체 화면에 반영됩니다. 계속할까요?`)) return;
   try {
@@ -325,7 +325,7 @@ function renderHeader() {
     $('countdown').textContent = '제출 마감 지남';
   }
 
-  const done = Object.values(state.checks).filter((c) => c.done).length;
+  const done = Object.entries(MEMBER_TASKS).reduce((n, [id, ts]) => n + ts.filter((t) => isDone(`${id}_d${t.day}`)).length, 0); // 지금 있는 업무만 센다
   const pct = Math.round((done / TOTAL_TASKS) * 100);
   $('progress-count').textContent = `${done} / ${TOTAL_TASKS} 작업 완료`;
   $('progress-percent').textContent = `${pct}%`;
