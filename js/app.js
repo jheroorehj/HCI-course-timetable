@@ -831,7 +831,8 @@ function focusSet(key) {
 
 // 현재 보이는 카드 집합 (null = 전부)
 function visibleSet() {
-  if (state.focusCell) return focusSet(state.focusCell);
+  // 담당자를 골라 둔 상태에서는 타일을 눌러도 그 담당자의 작업만 보여준다
+  if (state.focusCell && !state.filterMember) return focusSet(state.focusCell);
   if (!state.filterTrack && !state.filterMember) return null;
   const set = new Set();
   state.members.forEach((m) => {
@@ -877,15 +878,15 @@ function renderTimeline() {
     const tasks = MEMBER_TASKS[m.id] || [];
     const done = tasks.filter((t) => isDone(`${m.id}_d${t.day}`)).length;
     return `<div class="grid-tl" style="${cols}">
-      <div class="tl-sticky px-4 py-3 flex flex-col justify-center">${memberInfo(m, done, tasks.length)}</div>
+      <div class="tl-sticky px-4 py-3 flex flex-col justify-center" style="grid-row:1; grid-column:1">${memberInfo(m, done, tasks.length)}</div>
       ${(() => {
-        // 마감까지 이어지는 업무(체인)는 하나의 둥근 묶음으로, 그 안의 카드는 짧은 세로선으로 나눈다
+        // 모든 타일은 날짜 칸 정중앙에 고정하고, 마감까지 이어지는 묶음 테두리는 같은 줄에 겹쳐 뒤에 그린다
         const out = [];
+        const focusCls = (d) => (state.focusCell === `${m.id}-${d}` ? 'is-focus' : '');
         let day = 0;
         while (day < DAYS.length) {
           const t = tasks.find((x) => x.day === day);
-          const key = `${m.id}-${day}`;
-          if (!t || !has(key)) { out.push('<div class="tl-cell"></div>'); day++; continue; }
+          if (!t || !has(`${m.id}-${day}`)) { day++; continue; }
           const run = [day];
           while (true) {
             const last = tasks.find((x) => x.day === run[run.length - 1]);
@@ -893,20 +894,21 @@ function renderTimeline() {
             if (!last?.link || !tasks.find((x) => x.day === nd) || !has(`${m.id}-${nd}`)) break;
             run.push(nd);
           }
-          const focusCls = (d) => (state.focusCell === `${m.id}-${d}` ? 'is-focus' : '');
           if (run.length > 1) {
             const minor = !chainCritical(m.id, day);
             const allDone = run.every((d) => isDone(`${m.id}_d${d}`));
             const color = allDone ? '#b8b5ad' : STREAMS[t.stream].color;
-            out.push(`<div class="tl-cap ${minor ? 'is-minor' : ''}" style="grid-column: span ${run.length}; --rail:${color}">
-              <div class="cap-grid" style="grid-template-columns: repeat(${run.length}, minmax(0, 1fr))">
-                ${run.map((d) => `<div class="cap-cell ${focusCls(d)}" data-cell="${m.id}-${d}" style="--rail:${color}">${miniCard(m.id, tasks.find((x) => x.day === d))}</div>`).join('')}
-              </div></div>`);
-          } else {
-            out.push(`<div class="tl-cell ${focusCls(day)}" data-cell="${key}" style="--rail:${STREAMS[t.stream].color}">${miniCard(m.id, t)}</div>`);
+            out.push(`<div class="tl-cap ${minor ? 'is-minor' : ''}" aria-hidden="true" style="grid-row:1; grid-column:${run[0] + 2} / ${run[run.length - 1] + 3}; --rail:${color}"></div>`);
+            run.slice(1).forEach((d) => out.push(`<div class="cap-div" aria-hidden="true" style="grid-row:1; grid-column:${d + 2}; --rail:${color}"></div>`));
           }
           day += run.length;
         }
+        DAYS.forEach((_, d) => {
+          const t = tasks.find((x) => x.day === d);
+          const key = `${m.id}-${d}`;
+          const show = t && has(key);
+          out.push(`<div class="tl-cell ${show ? focusCls(d) : ''}" style="grid-row:1; grid-column:${d + 2}; ${show ? `--rail:${STREAMS[t.stream].color}` : ''}" ${show ? `data-cell="${key}"` : ''}>${show ? miniCard(m.id, t) : ''}</div>`);
+        });
         return out.join('');
       })()}
     </div>`;
