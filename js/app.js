@@ -75,6 +75,7 @@ const state = {
   guest: false,
   filterTrack: null,
   filterMember: null,
+  focusCell: null,   // 카드를 눌러 관련 업무만 보는 중인 'm0-2' 형태의 키
   mobileDay: Math.min(Math.max(todayIndex(), 0), DAYS.length - 1),
   libFilter: 'all',
   openStep: null,
@@ -440,7 +441,7 @@ function renderFilters() {
   sum.classList.toggle('hidden', !parts.length);
 }
 
-function taskCard(memberId, t, { compact = false } = {}) {
+function taskCard(memberId, t, { compact = false, focusable = false } = {}) {
   const id = `${memberId}_d${t.day}`;
   const c = state.checks[id];
   const done = !!c?.done;
@@ -463,7 +464,7 @@ function taskCard(memberId, t, { compact = false } = {}) {
     ? `<span class="hard-tag ${late ? 'is-late' : ''}" title="날짜를 넘기면 안 되는 마감">${icon('flag', 'w-3 h-3')}${late ? `${hardLabel(t)} 지남` : hardLabel(t)}</span>`
     : late ? `<span class="slip-tag" title="그날 끝낼 일이 밀렸습니다. 연결된 마감 전까지 끝내면 됩니다">밀림</span>` : '';
   return `
-    <div class="task ${done ? 'is-done' : ''} ${hard ? 'is-hard' : ''} ${hard && late ? 'is-late' : ''}">
+    <div class="task ${done ? 'is-done' : ''} ${hard ? 'is-hard' : ''} ${hard && late ? 'is-late' : ''} ${focusable ? 'is-focusable' : ''}" ${focusable ? `data-focus="${memberId}-${t.day}" tabindex="0" title="눌러서 관련 업무만 보기"` : ''}>
       <span class="flex items-start gap-2">
         <label class="check-hit" title="${done ? '완료 취소' : '완료로 표시'}"><input type="checkbox" class="task-checkbox !m-0" data-task-member="${memberId}" data-task-day="${t.day}" ${done ? 'checked' : ''} aria-label="${esc(memberName(memberId))} ${DAYS[t.day].label} ${esc(t.text)}${hard ? `, ${hardLabel(t)}` : ''}" /></label>
         <span class="task-text" ${compact ? 'style="font-size:14px"' : ''}>${brk(t.text)}</span>
@@ -496,7 +497,6 @@ function drawHandoffLinks(key = null) {
   const body = $('swimlane-body');
   if (!body) return;
   body.querySelectorAll('.link-hl, .link-src, .link-dst').forEach((c) => c.classList.remove('link-hl', 'link-src', 'link-dst'));
-  body.classList.remove('linking');
   if (!key) return;
   const [mid, dayStr] = key.split('-');
   const day = Number(dayStr);
@@ -506,13 +506,12 @@ function drawHandoffLinks(key = null) {
     body.querySelector(`[data-cell="${e.from}-${e.day}"]`)?.classList.add('link-hl', 'link-src');
     body.querySelector(`[data-cell="${e.to}-${e.day + 1}"]`)?.classList.add('link-hl', 'link-dst');
   });
-  body.classList.add('linking');
 }
 const linkHover = (e) => {
   const cell = e.target.closest?.('#swimlane-body [data-cell]');
   const key = cell?.dataset.cell || null;
   const body = $('swimlane-body');
-  if (!body || body.dataset.key === (key || '')) return;
+  if (!body || state.focusCell || body.dataset.key === (key || '')) return;
   body.dataset.key = key || '';
   drawHandoffLinks(key);
 };
@@ -536,11 +535,71 @@ function memberInfo(m, done, total) {
     <div class="text-[12px] t-3 mt-1 leading-snug">${esc(m.role)}</div>`;
 }
 
+// 같은 사람의 이어진 업무(체인) 범위
+function chainDays(memberId, day) {
+  const tasks = MEMBER_TASKS[memberId] || [];
+  let start = day, end = day;
+  while (isLinkedFromPrev(memberId, start)) start--;
+  while (tasks.find((x) => x.day === end)?.link) end++;
+  return Array.from({ length: end - start + 1 }, (_, i) => start + i);
+}
+
+// 카드를 눌렀을 때 보여줄 관련 업무: 그 업무의 체인 + 체인과 주고받는 인계 카드
+function focusSet(key) {
+  const [mid, dayStr] = key.split('-');
+  const days = chainDays(mid, Number(dayStr));
+  const set = new Set(days.map((d) => `${mid}-${d}`));
+  handoffEdges().forEach((e) => {
+    if (e.from === mid && days.includes(e.day)) set.add(`${e.to}-${e.day + 1}`);
+    if (e.to === mid && days.includes(e.day + 1)) set.add(`${e.from}-${e.day}`);
+  });
+  return set;
+}
+
+// 현재 보이는 카드 집합 (null = 전부)
+function visibleSet() {
+  if (state.focusCell) return focusSet(state.focusCell);
+  if (!state.filterTrack && !state.filterMember) return null;
+  const set = new Set();
+  state.members.forEach((m) => {
+    if (state.filterMember && state.filterMember !== m.id) return;
+    (MEMBER_TASKS[m.id] || []).forEach((t) => {
+      if (state.filterTrack && state.filterTrack !== t.stream) return;
+      set.add(`${m.id}-${t.day}`);
+    });
+  });
+  return set;
+}
+
+function renderFocusBar() {
+  const bar = $('focus-bar');
+  if (!state.focusCell) { bar.classList.add('hidden'); bar.innerHTML = ''; return; }
+  const [mid, d] = state.focusCell.split('-');
+  const t = (MEMBER_TASKS[mid] || []).find((x) => x.day === Number(d));
+  const n = focusSet(state.focusCell).size;
+  bar.classList.remove('hidden');
+  bar.innerHTML = `
+    <span class="dot" style="background:${STREAMS[t.stream].color}"></span>
+    <p class="min-w-0 flex-1 text-[14px]"><span class="font-medium">${esc(memberName(mid))} · ${DAYS[t.day].label}</span>
+      <span class="t-2">"${esc(t.text)}"</span> <span class="t-3">관련 업무 ${n}개만 보는 중</span></p>
+    <button type="button" data-action="clear-focus" class="btn btn-secondary btn-sm shrink-0">전체 보기</button>`;
+}
+
 function renderTimeline() {
   const ti = todayIndex();
+  const set = visibleSet();
+  const has = (key) => !set || set.has(key);
+  const visDays = DAYS.map((_, i) => i).filter((i) => !set || state.members.some((m) => set.has(`${m.id}-${i}`)));
+  const visMembers = state.members.filter((m) => !set || DAYS.some((_, i) => set.has(`${m.id}-${i}`)));
+  const cols = `grid-template-columns: 208px repeat(${Math.max(visDays.length, 1)}, minmax(0, 1fr))`;
+  $('tl-inner').style.minWidth = `${208 + Math.max(visDays.length, 1) * 140}px`;
+  renderFocusBar();
+
+  $('day-header').style.cssText = cols;
   $('day-header').innerHTML =
     `<div class="tl-sticky px-4 py-3 flex items-center justify-between text-[12px] t-3"><span>담당자</span><span>완료</span></div>` +
-    DAYS.map((d, i) => {
+    visDays.map((i) => {
+      const d = DAYS[i];
       const today = i === ti;
       const rest = d.sub.includes(' · ') ? d.sub.split(' · ').slice(1).join(' · ') : '';
       const sub = d.emphasis ? `<span class="text-[var(--danger)]">${esc(d.sub)}</span>`
@@ -551,57 +610,61 @@ function renderTimeline() {
         <div class="text-[12px] t-3 mt-0.5">${sub}</div></div>`;
     }).join('');
 
+  $('gate-strip').style.cssText = cols;
   $('gate-strip').innerHTML =
     `<div class="tl-sticky px-4 py-3 text-[12px] t-3 flex items-center">핵심 목표</div>` +
-    DAYS.map((d, i) => `<div class="tl-cell px-3 py-3 text-[12px] leading-snug t-2 flex items-start gap-1.5 ${i === ti ? 'is-today' : ''}"><span class="mt-1.5 inline-flex">${trackDot(d.stream, 6)}</span><span>${brk(d.gate)}</span></div>`).join('');
+    visDays.map((i) => { const d = DAYS[i]; return `<div class="tl-cell px-3 py-3 text-[12px] leading-snug t-2 flex items-start gap-1.5 ${i === ti ? 'is-today' : ''}"><span class="mt-1.5 inline-flex">${trackDot(d.stream, 6)}</span><span>${brk(d.gate)}</span></div>`; }).join('');
 
   $('swimlane-body').dataset.key = '';
-  $('swimlane-body').innerHTML = state.members.map((m) => {
+  $('swimlane-body').innerHTML = visMembers.length ? visMembers.map((m) => {
     const tasks = MEMBER_TASKS[m.id] || [];
     const done = tasks.filter((t) => isDone(`${m.id}_d${t.day}`)).length;
-    if (state.filterMember && state.filterMember !== m.id) return '';
-    return `<div class="grid-tl">
+    return `<div class="grid-tl" style="${cols}">
       <div class="tl-sticky px-4 py-3 flex flex-col justify-center">${memberInfo(m, done, tasks.length)}</div>
-      ${tasks.map((t) => {
-        const fromPrev = isLinkedFromPrev(m.id, t.day);
-        const inChain = t.link || fromPrev;
+      ${visDays.map((day) => {
+        const t = tasks.find((x) => x.day === day);
+        const key = `${m.id}-${day}`;
+        if (!t || !has(key)) return `<div class="tl-cell ${day === ti ? 'is-today' : ''}"></div>`;
+        const prevIn = isLinkedFromPrev(m.id, day) && has(`${m.id}-${day - 1}`);
+        const nextIn = !!t.link && has(`${m.id}-${day + 1}`);
+        const inChain = prevIn || nextIn;
         const solo = !inChain && isHard(t);
-        const isEnd = (inChain && !t.link) || solo;
-        const minor = inChain && !chainCritical(m.id, t.day);
-        const cls = [t.day === ti ? 'is-today' : '', state.filterTrack && state.filterTrack !== t.stream ? 'is-dim' : '',
-          inChain ? 'chain' : '', t.link && !fromPrev ? 'chain-start' : '', isEnd ? 'chain-last' : '', solo ? 'chain chain-solo' : '', minor ? 'is-minor' : '',
-          isEnd && isHard(t) ? 'end-hard' : ''].join(' ');
-        return `<div class="tl-cell flex ${cls}" data-cell="${m.id}-${t.day}" style="--rail:${isDone(`${m.id}_d${t.day}`) ? '#b8b5ad' : STREAMS[t.stream].color}">${taskCard(m.id, t)}</div>`;
+        const isEnd = (prevIn && !nextIn) || solo;
+        const minor = inChain && !chainCritical(m.id, day);
+        const cls = [day === ti ? 'is-today' : '', inChain ? 'chain' : '', nextIn && !prevIn ? 'chain-start' : '', isEnd ? 'chain-last' : '',
+          solo ? 'chain chain-solo' : '', minor ? 'is-minor' : '', isEnd && isHard(t) ? 'end-hard' : '', state.focusCell === key ? 'is-focus' : ''].join(' ');
+        return `<div class="tl-cell flex ${cls}" data-cell="${key}" style="--rail:${isDone(`${m.id}_d${day}`) ? '#b8b5ad' : STREAMS[t.stream].color}">${taskCard(m.id, t, { focusable: true })}</div>`;
       }).join('')}
     </div>`;
-  }).join('');
-
+  }).join('') : `<p class="px-6 py-12 text-center text-[14px] t-3">조건에 맞는 업무가 없습니다.</p>`;
+  if (state.focusCell) requestAnimationFrame(() => drawHandoffLinks(state.focusCell));
 
   // Mobile day view
   $('day-tabs').innerHTML = DAYS.map((d, i) => {
     const active = i === state.mobileDay;
-    return `<button type="button" aria-pressed="${active}" data-mobile-day="${i}" class="chip shrink-0 flex-col !h-auto py-2 !gap-0 min-w-[76px]">
+    const any = !set || state.members.some((m) => set.has(`${m.id}-${i}`));
+    return `<button type="button" aria-pressed="${active}" data-mobile-day="${i}" class="chip shrink-0 flex-col !h-auto py-2 !gap-0 min-w-[76px] ${any ? '' : 'opacity-40'}">
       <span class="num text-[13px] font-medium">${d.label.split(' ')[0]}</span>
       <span class="text-[12px] ${active ? 'opacity-70' : 't-3'}">${i === ti ? '오늘' : d.label.split(' ')[1]}</span></button>`;
   }).join('');
   const d = DAYS[state.mobileDay];
   $('day-gate').innerHTML = `<p class="flex items-center gap-2 text-[13px] t-2">${trackDot(d.stream)}${esc(d.gate)}</p>`;
-  $('day-list').innerHTML = state.members
-    .filter((m) => !state.filterMember || state.filterMember === m.id)
-    .map((m) => {
-      const t = (MEMBER_TASKS[m.id] || []).find((x) => x.day === state.mobileDay);
-      if (!t) return '';
-      return `<div>
-        <div class="flex items-center gap-1.5 mb-1.5"><span class="text-[13px] font-bold">${esc(memberName(m.id))}</span>${m.id === state.me ? '<span class="tag tag-me">나</span>' : ''}<span class="text-[12px] t-3 truncate">${esc(m.role)}</span></div>
-        ${taskCard(m.id, t, { compact: true })}</div>`;
-    }).join('');
+  const list = state.members.map((m) => {
+    const t = (MEMBER_TASKS[m.id] || []).find((x) => x.day === state.mobileDay);
+    if (!t || !has(`${m.id}-${t.day}`)) return '';
+    return `<div>
+      <div class="flex items-center gap-1.5 mb-1.5"><span class="text-[13px] font-bold">${esc(memberName(m.id))}</span>${m.id === state.me ? '<span class="tag tag-me">나</span>' : ''}<span class="text-[12px] t-3 truncate">${esc(m.role)}</span></div>
+      ${taskCard(m.id, t, { compact: true, focusable: true })}</div>`;
+  }).join('');
+  $('day-list').innerHTML = list || `<p class="py-8 text-center text-[14px] t-3">이 날짜에는 해당 업무가 없습니다.</p>`;
 }
 
 // ============================================================================
 // Render: handoffs
 // ============================================================================
 function renderHandoffs() {
-  $('handoff-grid').innerHTML = HANDOFFS.map((h) => {
+  const shown = HANDOFFS.filter((h) => (!state.filterMember || h.from.includes(state.filterMember) || h.to.includes(state.filterMember)) && (!state.filterTrack || state.filterTrack === h.stream));
+  $('handoff-grid').innerHTML = (shown.length ? '' : '<p class="col-span-full py-8 text-center text-[14px] t-3">조건에 맞는 인계가 없습니다.</p>') + shown.map((h) => {
     const s = hoStatus(h.step);
     const rec = state.handoffs[h.step] || {};
     const items = state.items.filter((i) => i.step === h.step).length;
@@ -619,7 +682,7 @@ function renderHandoffs() {
       : s === 'sent' ? `<span class="truncate">${esc(rec.sent_by || '')} · ${relTime(rec.sent_at)}</span>` : '';
 
     return `<button type="button" id="card-${h.step}" data-open-step="${h.step}" aria-label="STEP ${+h.step} ${esc(h.deliverable)}, ${HANDOFF_STATUS[s].label}. 상세 열기"
-      class="task text-left !p-5 !gap-4 ${memberMatch && trackMatch ? '' : 'is-dim'} ${myTurn ? 'is-myturn' : ''}" style="border-radius:12px">
+      class="task text-left !p-5 !gap-4 ${myTurn ? 'is-myturn' : ''}" style="border-radius:12px">
       <span class="flex items-center justify-between gap-2 w-full">
         <span class="flex items-center gap-2 text-[12px] t-3">${trackDot(h.stream)}<span class="mono">STEP ${+h.step}</span><span>${esc(h.time)}</span></span>
         ${statusTag(h.step)}
@@ -963,7 +1026,14 @@ function bindEvents() {
     if (e.key === 'Escape') {
       if (!$('team-modal').classList.contains('hidden')) closeTeamModal();
       else if (!$('me-modal').classList.contains('hidden')) { if (state.me || state.guest) closeMeModal(); }
-      else closeDrawer();
+      else if (state.openStep) closeDrawer();
+      else if (state.focusCell) { state.focusCell = null; renderAll(); }
+    }
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('[data-focus]')) {
+      e.preventDefault();
+      state.focusCell = state.focusCell === e.target.dataset.focus ? null : e.target.dataset.focus;
+      renderAll();
+      requestAnimationFrame(() => document.querySelector(`[data-focus="${state.focusCell}"]`)?.focus());
     }
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && e.target.id === 'comment-input') {
       $('drawer-comment-form').requestSubmit();
@@ -979,6 +1049,15 @@ function bindEvents() {
   });
 
   document.addEventListener('click', async (e) => {
+    if (!e.target.closest('.check-hit, a, button, input')) {
+      const card = e.target.closest('[data-focus]');
+      if (card) {
+        state.focusCell = state.focusCell === card.dataset.focus ? null : card.dataset.focus;
+        renderAll();
+        $('sec-timeline').scrollIntoView({ block: 'start' });
+        return;
+      }
+    }
     const el = e.target.closest('[data-filter-track],[data-filter-member],[data-mobile-day],[data-open-step],[data-set-status],[data-delete-item],[data-set-me],[data-lib-filter],[data-copy-link],[data-action],#drawer-close,#drawer-backdrop,#me-btn,#me-modal-close,#reset-checks-btn,#team-btn,#team-modal-close,#team-cancel');
     if (!el) {
       if (e.target.id === 'me-modal' && (state.me || state.guest)) closeMeModal();
@@ -986,8 +1065,9 @@ function bindEvents() {
       return;
     }
     const d = el.dataset;
-    if ('filterTrack' in d) { state.filterTrack = d.filterTrack || null; renderAll(); }
-    else if ('filterMember' in d) { state.filterMember = d.filterMember || null; renderAll(); }
+    if ('filterTrack' in d) { state.focusCell = null; state.filterTrack = state.filterTrack === d.filterTrack ? null : (d.filterTrack || null); renderAll(); }
+    else if ('filterMember' in d) { state.focusCell = null; state.filterMember = state.filterMember === d.filterMember ? null : (d.filterMember || null); renderAll(); }
+    else if (d.action === 'clear-focus') { state.focusCell = null; renderAll(); }
     else if ('mobileDay' in d) { state.mobileDay = Number(d.mobileDay); renderTimeline(); }
     else if ('openStep' in d) openDrawer(d.openStep);
     else if ('setStatus' in d) setHandoffStatus(state.openStep, d.setStatus);

@@ -188,8 +188,9 @@
     #swimlane-body { position: relative; }
         /* Handoff focus: related cards get a ring + 보냄/받음 badge, the rest fade */
     .task { position: relative; }
-    #swimlane-body.linking .tl-cell:not(.link-hl) .task { opacity: .4; }
-    #swimlane-body.linking .tl-cell:not(.link-hl)::before, #swimlane-body.linking .tl-cell:not(.link-hl)::after { opacity: .3; }
+    .task.is-focusable { cursor: pointer; }
+    .task.is-focusable:hover { border-color: var(--line-strong) !important; }
+    .tl-cell.is-focus .task { box-shadow: 0 0 0 2px var(--text) !important; }
     .tl-cell.link-hl .task { box-shadow: 0 0 0 2px var(--rail); border-color: transparent !important; }
     .tl-cell.link-src .task::after, .tl-cell.link-dst .task::after {
       position: absolute; top: -10px; right: 8px; height: 20px; padding: 0 6px; border-radius: 5px;
@@ -373,13 +374,15 @@
         <span class="inline-flex items-center gap-2"><span class="legend-line"></span>마감까지 이어지는 업무</span>
         <span class="inline-flex items-center gap-2"><span class="legend-line" style="opacity:.58"></span>준비 업무</span>
         <span class="inline-flex items-center gap-2"><span class="legend-line" style="background:#b8b5ad"></span>끝낸 구간</span>
-        <span class="inline-flex items-center gap-2"><svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>받는 인계 <span class="t-3">— 카드에 올리면 주고받는 카드만 강조</span></span>
+        <span class="inline-flex items-center gap-2"><svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>받는 인계 <span class="t-3">— 카드에 올리면 주고받는 카드 표시, 누르면 관련 업무만 보기</span></span>
         <span class="t-3">같은 색 = 함께 소통하며 진행하는 작업</span>
       </div>
 
+      <div id="focus-bar" class="hidden mx-6 mb-4 px-4 py-3 rounded-[12px] flex items-center gap-3" style="background:var(--raised)" role="status" aria-live="polite"></div>
+
       <!-- Desktop swimlanes -->
       <div class="hidden lg:block overflow-x-auto scroll-x rule">
-        <div class="min-w-[1320px]">
+        <div id="tl-inner" class="min-w-[1320px]">
           <div id="day-header" class="grid-tl border-b border-[var(--line)]"></div>
           <div id="gate-strip" class="grid-tl border-b border-[var(--line)]"></div>
           <div id="swimlane-body" class="divide-y divide-[var(--line)]"></div>
