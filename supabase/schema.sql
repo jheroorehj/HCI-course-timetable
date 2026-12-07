@@ -1,0 +1,102 @@
+-- DP #6 공유 보드 스키마
+-- Supabase 대시보드 → SQL Editor → New query → 전체 붙여넣고 Run (여러 번 실행해도 안전)
+
+-- ---------------------------------------------------------------------------
+-- Tables
+-- ---------------------------------------------------------------------------
+create table if not exists public.members (
+  id   text primary key,
+  name text not null,
+  role text,
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.checks (
+  task_id text primary key,          -- 예: m0_d3
+  done    boolean not null default false,
+  by      text,
+  at      timestamptz not null default now()
+);
+
+create table if not exists public.handoffs (
+  step        text primary key,      -- '01' ~ '07'
+  status      text not null default 'waiting' check (status in ('waiting','sent','received')),
+  sent_by     text,
+  sent_at     timestamptz,
+  received_by text,
+  received_at timestamptz
+);
+
+create table if not exists public.items (
+  id         uuid primary key default gen_random_uuid(),
+  step       text,                   -- null = 일반 자료
+  kind       text not null default 'link' check (kind in ('link','file')),
+  title      text not null,
+  url        text not null,
+  file_path  text,
+  size       bigint,
+  by         text,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.comments (
+  id         uuid primary key default gen_random_uuid(),
+  step       text not null,
+  author     text,
+  body       text not null check (char_length(body) <= 1000),
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.activity (
+  id         bigint generated always as identity primary key,
+  actor      text,
+  text       text not null,
+  created_at timestamptz not null default now()
+);
+
+-- ---------------------------------------------------------------------------
+-- Row Level Security
+-- 로그인 없이 "사이트 주소를 아는 팀원"이 읽고 쓰는 구조입니다.
+-- (주소가 외부에 퍼지면 누구나 수정할 수 있으니 팀 채팅 안에서만 공유하세요.)
+-- ---------------------------------------------------------------------------
+do $$
+declare t text;
+begin
+  foreach t in array array['members','checks','handoffs','items','comments','activity'] loop
+    execute format('alter table public.%I enable row level security', t);
+    execute format('drop policy if exists "team read" on public.%I', t);
+    execute format('drop policy if exists "team write" on public.%I', t);
+    execute format('create policy "team read" on public.%I for select to anon, authenticated using (true)', t);
+    execute format('create policy "team write" on public.%I for all to anon, authenticated using (true) with check (true)', t);
+  end loop;
+end $$;
+
+-- ---------------------------------------------------------------------------
+-- Realtime (팀원 화면 자동 갱신)
+-- ---------------------------------------------------------------------------
+do $$
+declare t text;
+begin
+  foreach t in array array['members','checks','handoffs','items','comments','activity'] loop
+    if not exists (
+      select 1 from pg_publication_tables
+      where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t
+    ) then
+      execute format('alter publication supabase_realtime add table public.%I', t);
+    end if;
+  end loop;
+end $$;
+
+-- ---------------------------------------------------------------------------
+-- Storage bucket for uploaded deliverables (공개 읽기, 50MB 제한)
+-- ---------------------------------------------------------------------------
+insert into storage.buckets (id, name, public, file_size_limit)
+values ('deliverables', 'deliverables', true, 52428800)
+on conflict (id) do update set public = true, file_size_limit = 52428800;
+
+drop policy if exists "team upload" on storage.objects;
+drop policy if exists "team read files" on storage.objects;
+drop policy if exists "team delete files" on storage.objects;
+create policy "team upload"       on storage.objects for insert to anon, authenticated with check (bucket_id = 'deliverables');
+create policy "team read files"   on storage.objects for select to anon, authenticated using (bucket_id = 'deliverables');
+create policy "team delete files" on storage.objects for delete to anon, authenticated using (bucket_id = 'deliverables');
