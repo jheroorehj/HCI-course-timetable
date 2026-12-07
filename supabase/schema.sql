@@ -55,6 +55,15 @@ create table if not exists public.activity (
 );
 
 -- ---------------------------------------------------------------------------
+-- Data API 접근 권한 ("Grant API access to new tables automatically"를 끈 프로젝트에서도 동작하도록 명시)
+-- ---------------------------------------------------------------------------
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on
+  public.members, public.checks, public.handoffs, public.items, public.comments, public.activity
+  to anon, authenticated;
+grant usage, select on all sequences in schema public to anon, authenticated;
+
+-- ---------------------------------------------------------------------------
 -- Row Level Security
 -- 로그인 없이 "사이트 주소를 아는 팀원"이 읽고 쓰는 구조입니다.
 -- (주소가 외부에 퍼지면 누구나 수정할 수 있으니 팀 채팅 안에서만 공유하세요.)
