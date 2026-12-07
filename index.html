@@ -237,17 +237,14 @@
         </button>
       </div>
     </div>
-  </div>
-
-  <nav aria-label="섹션" class="md:hidden sticky top-14 z-30 appbar no-print">
-    <div class="flex gap-1 overflow-x-auto scroll-x px-4 py-2">
+    <nav aria-label="섹션" class="md:hidden flex gap-1 overflow-x-auto scroll-x px-4 pb-2">
       <a href="#sec-me" class="btn btn-ghost btn-sm shrink-0">내 할 일</a>
       <a href="#sec-timeline" class="btn btn-ghost btn-sm shrink-0">타임테이블</a>
       <a href="#sec-handoff" class="btn btn-ghost btn-sm shrink-0">인계</a>
       <a href="#sec-library" class="btn btn-ghost btn-sm shrink-0">자료실</a>
       <a href="#sec-activity" class="btn btn-ghost btn-sm shrink-0">활동</a>
-    </div>
-  </nav>
+    </nav>
+  </div>
 
   <main id="main" class="max-w-[1560px] mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8 space-y-6">
 
@@ -330,7 +327,7 @@
 
       <!-- Mobile day view -->
       <div class="lg:hidden rule">
-        <div id="day-tabs" role="tablist" aria-label="날짜 선택" class="flex gap-2 overflow-x-auto scroll-x px-4 py-3"></div>
+        <div id="day-tabs" role="group" aria-label="날짜 선택" class="flex gap-2 overflow-x-auto scroll-x px-4 py-3"></div>
         <div id="day-gate" class="px-4"></div>
         <div id="day-list" class="p-4 space-y-3"></div>
       </div>
@@ -360,7 +357,7 @@
           <span id="lib-count" class="mono text-[12px] t-3"></span>
         </div>
         <form id="lib-form" class="mx-6 mb-4 p-4 well grid grid-cols-1 md:grid-cols-[1fr_1fr_160px] gap-3 items-end no-print" novalidate></form>
-        <div class="px-6 pb-3 flex flex-wrap gap-2" id="lib-filter" role="group" aria-label="자료 분류"></div>
+        <div class="px-6 pb-3 flex flex-nowrap sm:flex-wrap overflow-x-auto scroll-x gap-2 [&>*]:shrink-0" id="lib-filter" role="group" aria-label="자료 분류"></div>
         <ul id="lib-list" class="rule divide-y divide-[var(--line)]" aria-live="polite"></ul>
       </section>
 

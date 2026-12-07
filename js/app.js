@@ -202,8 +202,8 @@ async function setHandoffStatus(step, status) {
   renderAll();
   try {
     await state.store.upsert('handoffs', row);
-    log(`STEP ${step} 인계 상태 → ${HANDOFF_STATUS[status].label}`);
-    toast(`STEP ${step}: ${HANDOFF_STATUS[status].label}`);
+    log(`STEP ${+step} 인계 상태 → ${HANDOFF_STATUS[status].label}`);
+    toast(`STEP ${+step}: ${HANDOFF_STATUS[status].label}`);
   } catch (e) {
     state.handoffs[step] = prev;
     renderAll();
@@ -229,7 +229,7 @@ async function addItem({ step, title, url, file }, button) {
     }
     if (!row.title) row.title = link;
     await state.store.insert('items', row);
-    log(`작업물 공유 · ${step ? `STEP ${step} · ` : ''}${row.title}`);
+    log(`작업물 공유 · ${step ? `STEP ${+step} · ` : ''}${row.title}`);
     toast('작업물을 공유했습니다.');
     return true;
   } catch (e) {
@@ -257,7 +257,7 @@ async function addComment(step, body) {
   if (!requireMe()) return false;
   try {
     await state.store.insert('comments', { step, author: meName(), body });
-    log(`STEP ${step} 코멘트 · "${body.slice(0, 40)}${body.length > 40 ? '…' : ''}"`);
+    log(`STEP ${+step} 코멘트 · "${body.slice(0, 40)}${body.length > 40 ? '…' : ''}"`);
     return true;
   } catch (e) {
     toast(`등록 실패: ${e.message}`);
@@ -307,7 +307,7 @@ function renderHeader() {
 
   $('handoff-progress').innerHTML = HANDOFFS.map((h) => {
     const s = hoStatus(h.step);
-    return `<a href="#step-${h.step}" class="seg seg-${s}" title="STEP ${h.step} · ${HANDOFF_STATUS[s].label}" aria-label="STEP ${h.step} ${HANDOFF_STATUS[s].label}">${s === 'received' ? icon('check', 'w-3.5 h-3.5') : h.step}</a>`;
+    return `<a href="#step-${h.step}" class="seg seg-${s}" title="STEP ${+h.step} · ${HANDOFF_STATUS[s].label}" aria-label="STEP ${+h.step} ${HANDOFF_STATUS[s].label}">${s === 'received' ? icon('check', 'w-3.5 h-3.5') : +h.step}</a>`;
   }).join('');
   const counts = { waiting: 0, sent: 0, received: 0 };
   HANDOFFS.forEach((h) => counts[hoStatus(h.step)]++);
@@ -374,7 +374,7 @@ function renderMe() {
   const hoRow = (h, kind) => `
     <button type="button" data-open-step="${h.step}" class="task text-left" style="padding:12px;flex-direction:row;align-items:center">
       <span class="min-w-0 flex-1">
-        <span class="block text-[12px] t-3"><span class="mono">STEP ${h.step}</span> · ${esc(h.time)} · ${kind === 'in' ? `${esc(h.from.map(memberName).join(', '))}에게서` : `${esc(h.toLabel || h.to.map(memberName).join(', '))}에게`}</span>
+        <span class="block text-[12px] t-3"><span class="mono">STEP ${+h.step}</span> · ${esc(h.time)} · ${kind === 'in' ? `${esc(h.from.map(memberName).join(', '))}에게서` : `${esc(h.toLabel || h.to.map(memberName).join(', '))}에게`}</span>
         <span class="block mt-1 text-[14px] font-medium leading-snug">${esc(h.deliverable)}</span>
       </span>
       ${statusTag(h.step)}
@@ -390,7 +390,7 @@ function renderMe() {
   const leaderNudge = isLeader() && unassigned.length ? `
     <div class="mb-6 px-4 py-3 rounded-[12px] flex flex-col sm:flex-row sm:items-center justify-between gap-3" style="background:var(--accent-soft)">
       <p class="text-[14px]"><span class="font-medium">역할 ${unassigned.length}개가 미배정입니다</span><span class="t-2"> · ${esc(unassigned.map((m) => m.label).join(', '))}. 배정하면 팀원이 자기 이름으로 들어올 수 있습니다.</span></p>
-      <button type="button" data-action="team" class="btn btn-accent btn-sm shrink-0">팀 구성</button>
+      <button type="button" data-action="team" class="btn btn-secondary btn-sm shrink-0">팀 구성</button>
     </div>` : '';
 
   body.innerHTML = leaderNudge + `
@@ -415,7 +415,7 @@ function renderFilters() {
 
   $('member-filter-bar').innerHTML =
     chip({ active: !state.filterMember, label: '전체', attrs: 'data-filter-member=""' }) +
-    state.members.map((m) => chip({ active: state.filterMember === m.id, label: esc(memberName(m.id)) + (m.id === state.me ? ' <span class="opacity-70">(나)</span>' : ''), attrs: `data-filter-member="${m.id}"` })).join('');
+    state.members.map((m) => chip({ active: state.filterMember === m.id, label: esc(memberName(m.id)) + (m.id === state.me ? ' <span class="t-3 font-normal">(나)</span>' : ''), attrs: `data-filter-member="${m.id}"` })).join('');
 
   const parts = [];
   if (state.filterTrack) parts.push(TRACKS[state.filterTrack].name);
@@ -470,7 +470,10 @@ function renderTimeline() {
     `<div class="tl-sticky px-4 py-3 flex items-center justify-between text-[12px] t-3"><span>담당자</span><span>완료</span></div>` +
     DAYS.map((d, i) => {
       const today = i === ti;
-      const sub = d.emphasis ? `<span class="text-[var(--danger)]">${esc(d.sub)}</span>` : today ? '<span class="text-[var(--accent)] font-medium">오늘</span>' : `<span class="mono">DAY ${i + 1}</span>`;
+      const rest = d.sub.includes(' · ') ? d.sub.split(' · ').slice(1).join(' · ') : '';
+      const sub = d.emphasis ? `<span class="text-[var(--danger)]">${esc(d.sub)}</span>`
+        : today ? `<span class="text-[var(--accent)] font-medium">오늘${rest ? ` · ${esc(rest)}` : ''}</span>`
+        : esc(d.sub);
       return `<div class="tl-cell px-3 py-3 text-center ${today ? 'is-today today-mark' : ''}" ${today ? 'aria-current="date"' : ''}>
         <div class="tl-head num ${today ? 'text-[var(--accent)]' : ''}">${d.label}</div>
         <div class="text-[12px] t-3 mt-0.5">${sub}</div></div>`;
@@ -493,7 +496,7 @@ function renderTimeline() {
   // Mobile day view
   $('day-tabs').innerHTML = DAYS.map((d, i) => {
     const active = i === state.mobileDay;
-    return `<button type="button" role="tab" aria-selected="${active}" data-mobile-day="${i}" class="chip shrink-0 flex-col !h-auto py-2 !gap-0 min-w-[76px]">
+    return `<button type="button" aria-pressed="${active}" data-mobile-day="${i}" class="chip shrink-0 flex-col !h-auto py-2 !gap-0 min-w-[76px]">
       <span class="num text-[13px] font-medium">${d.label.split(' ')[0]}</span>
       <span class="text-[12px] ${active ? 'opacity-70' : 't-3'}">${i === ti ? '오늘' : d.label.split(' ')[1]}</span></button>`;
   }).join('');
@@ -531,10 +534,10 @@ function renderHandoffs() {
       : s === 'received' ? `<span class="truncate">${esc(rec.received_by || '')} · ${relTime(rec.received_at)}</span>`
       : s === 'sent' ? `<span class="truncate">${esc(rec.sent_by || '')} · ${relTime(rec.sent_at)}</span>` : '';
 
-    return `<button type="button" id="card-${h.step}" data-open-step="${h.step}" aria-label="STEP ${h.step} ${esc(h.deliverable)}, ${HANDOFF_STATUS[s].label}. 상세 열기"
+    return `<button type="button" id="card-${h.step}" data-open-step="${h.step}" aria-label="STEP ${+h.step} ${esc(h.deliverable)}, ${HANDOFF_STATUS[s].label}. 상세 열기"
       class="task text-left !p-5 !gap-4 ${memberMatch && trackMatch ? '' : 'is-dim'} ${myTurn ? 'is-myturn' : ''}" style="border-radius:12px">
       <span class="flex items-center justify-between gap-2 w-full">
-        <span class="flex items-center gap-2 text-[12px] t-3">${trackDot(h.track)}<span class="mono">STEP ${h.step}</span><span>${esc(h.time)}</span></span>
+        <span class="flex items-center gap-2 text-[12px] t-3">${trackDot(h.track)}<span class="mono">STEP ${+h.step}</span><span>${esc(h.time)}</span></span>
         ${statusTag(h.step)}
       </span>
       <span class="block">
@@ -562,7 +565,7 @@ function itemRow(i, { showStep = false, boxed = true } = {}) {
     <span class="w-9 h-9 rounded-[8px] grid place-items-center shrink-0 t-2" style="background:var(--raised)">${icon(i.kind === 'file' ? 'file' : 'link')}</span>
     <span class="min-w-0 flex-1">
       ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer" class="block text-[14px] font-medium break-all hover:text-[var(--accent)] hover:underline underline-offset-2">${esc(i.title || url)}</a>` : `<span class="block text-[14px] font-medium break-all">${esc(i.title)}</span>`}
-      <span class="block text-[12px] t-3 mt-0.5">${showStep ? (i.step ? `<span class="mono">STEP ${esc(i.step)}</span> · ` : '일반 자료 · ') : ''}${esc(i.by || '')} · <time datetime="${esc(i.created_at)}" title="${esc(absTime(i.created_at))}">${relTime(i.created_at)}</time>${sizeMb}</span>
+      <span class="block text-[12px] t-3 mt-0.5">${showStep ? (i.step ? `<span class="mono">STEP ${+i.step}</span> · ` : '일반 자료 · ') : ''}${esc(i.by || '')} · <time datetime="${esc(i.created_at)}" title="${esc(absTime(i.created_at))}">${relTime(i.created_at)}</time>${sizeMb}</span>
     </span>
     <button type="button" data-delete-item="${esc(i.id)}" class="btn btn-danger-ghost btn-icon shrink-0" aria-label="${esc(i.title)} 삭제">${icon('trash')}</button>
   </li>`;
@@ -601,7 +604,7 @@ function renderLibForm() {
       <label for="lib-step" class="field-label">연결할 인계</label>
       <select id="lib-step" name="step" class="select">
         <option value="">일반 자료</option>
-        ${HANDOFFS.map((h) => `<option value="${h.step}">STEP ${h.step}</option>`).join('')}
+        ${HANDOFFS.map((h) => `<option value="${h.step}">STEP ${+h.step}</option>`).join('')}
       </select>
     </div>
     <div class="md:col-span-3 flex flex-col sm:flex-row sm:items-end gap-3">
@@ -624,7 +627,7 @@ function renderDrawer() {
 
   $('drawer-head').innerHTML = `
     <div class="min-w-0">
-      <p class="flex items-center gap-2 text-[12px] t-3">${trackDot(h.track)}<span class="mono">STEP ${h.step}</span><span>${esc(h.time)}</span></p>
+      <p class="flex items-center gap-2 text-[12px] t-3">${trackDot(h.track)}<span class="mono">STEP ${+h.step}</span><span>${esc(h.time)}</span></p>
       <h2 id="drawer-title" class="mt-1 text-[18px] font-bold leading-snug">${esc(h.deliverable)}</h2>
     </div>
     <div class="flex items-center gap-1 shrink-0">
@@ -650,7 +653,7 @@ function renderDrawer() {
       <button type="button" data-set-status="sent" class="btn btn-ghost btn-sm -ml-3">작업물 없이 전달 완료로 표시</button>`;
   } else if (s === 'waiting') {
     primary = `<button type="button" data-set-status="sent" class="btn btn-primary btn-lg w-full">${icon('send')}전달 완료로 표시</button>
-      <p class="text-[13px] t-3">${isSender ? '아래에 작업물을 먼저 올린 뒤 눌러 주세요.' : `보내는 사람 · ${esc(h.from.map(memberName).join(', '))}`}</p>`;
+      <p class="text-[13px] t-3">${isSender ? '올린 작업물을 한 번 더 확인한 뒤 눌러 주세요.' : `보내는 사람 · ${esc(h.from.map(memberName).join(', '))}`}</p>`;
   } else if (s === 'sent') {
     primary = `<button type="button" data-set-status="received" class="btn btn-primary btn-lg w-full">${icon('check')}수령 확인</button>
       <p class="text-[13px] t-3">${isReceiver ? '작업물을 확인한 뒤 눌러 주세요. 문제가 있으면 코멘트로 요청하세요.' : `받는 사람 · ${esc(h.toLabel || h.to.map(memberName).join(', '))}`}</p>`;
@@ -678,6 +681,7 @@ function renderDrawer() {
     ? items.map((i) => itemRow(i)).join('')
     : `<li class="text-[13px] t-3">아직 올라온 작업물이 없습니다.</li>`;
 
+  syncDrawerShareButton();
   const comments = state.comments.filter((c) => c.step === step);
   $('drawer-comments').innerHTML = comments.length
     ? comments.map((c) => `<li>
@@ -686,11 +690,20 @@ function renderDrawer() {
     : `<li class="text-[13px] t-3">코멘트가 없습니다.</li>`;
 }
 
+function syncDrawerShareButton() {
+  const btn = $('drawer-item-form').querySelector('button[type="submit"]');
+  if (!btn || !state.openStep) return;
+  const promote = hoStatus(state.openStep) === 'waiting' && !state.items.some((i) => i.step === state.openStep);
+  btn.classList.toggle('btn-primary', promote);
+  btn.classList.toggle('btn-secondary', !promote);
+}
+
 function openDrawer(step, { pushHash = true } = {}) {
   if (!HANDOFFS.some((h) => h.step === step)) return;
   state.lastFocus = document.activeElement;
   state.openStep = step;
   $('drawer-item-form').innerHTML = itemForm('dr');
+  syncDrawerShareButton();
   $('comment-input').value = '';
   renderDrawer();
   const d = $('drawer'), b = $('drawer-backdrop');
@@ -716,7 +729,7 @@ function closeDrawer() {
 // Render: library + activity
 // ============================================================================
 function renderLibrary() {
-  const filters = [['all', '전체'], ['general', '일반'], ...HANDOFFS.map((h) => [h.step, `STEP ${h.step}`])];
+  const filters = [['all', '전체'], ['general', '일반'], ...HANDOFFS.map((h) => [h.step, `STEP ${+h.step}`])];
   $('lib-filter').innerHTML = filters.map(([k, label]) => {
     const n = k === 'all' ? state.items.length : k === 'general' ? state.items.filter((i) => !i.step).length : state.items.filter((i) => i.step === k).length;
     return chip({ active: state.libFilter === k, label: `${label}<span class="count">${n}</span>`, attrs: `data-lib-filter="${k}"` });
@@ -767,7 +780,7 @@ function renderMeOptions() {
   }).join('') + (pending.length ? `
     <div class="mt-4 pt-4 border-t border-[var(--line)]">
       <p class="text-[13px] t-2 mb-2">배정 대기 <span class="mono t-3">${pending.length}</span></p>
-      <ul class="text-[13px] t-3 space-y-1">${pending.map((m) => `<li class="flex items-center gap-2"><span class="dot" style="background:#d4d4d8"></span><span class="t-2">${esc(m.label)}</span> · ${esc(m.role)}</li>`).join('')}</ul>
+      <ul class="text-[13px] t-3 space-y-1">${pending.map((m) => `<li class="flex items-center gap-2"><span class="dot" style="background:#c8c5bc"></span><span class="t-2">${esc(m.label)}</span> · ${esc(m.role)}</li>`).join('')}</ul>
       <p class="text-[13px] t-3 mt-3">목록에 내 이름이 없으면 팀장에게 배정을 요청하세요. 배정되면 이 창에 바로 나타납니다.</p>
     </div>` : '');
   $('me-modal-close').textContent = state.me ? '취소' : '둘러보기만 할게요';
@@ -779,7 +792,8 @@ function openMeModal() {
   renderMeOptions();
   const modal = $('me-modal');
   modal.classList.remove('hidden'); modal.classList.add('flex');
-  setTimeout(() => modal.querySelector('[data-set-me]')?.focus(), 30);
+  const last = state.me || localStorage.getItem(LAST_ME_KEY);
+  setTimeout(() => (modal.querySelector(`[data-set-me="${last}"]`) || modal.querySelector('[data-set-me]'))?.focus(), 30);
 }
 function closeMeModal() {
   const modal = $('me-modal');
