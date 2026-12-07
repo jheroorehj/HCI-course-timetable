@@ -563,13 +563,11 @@ function placeTodayBand(ti) {
 //   타일 : 크기 TILE, 각 칸 정중앙
 //   묶음 구분선 | : 열 경계 L 위 (CSS .cap-div)
 //   인계 화살표   : 항상 보낸 타일 오른쪽 가운데에서 나와 받는 타일 왼쪽 가운데로 들어간다
-//                   날짜 경계(구분선 |이 있는 곳)를 넘는 위치는 구분선이 없는 줄에서:
-//                   A) 받는 줄에 구분선 없음 → 보낸 타일 가까이에서 꺾고 받는 줄에서 경계를 넘음
-//                   B) 받는 줄에만 구분선   → 받는 타일 가까이에서 꺾고 보낸 줄에서 경계를 넘음
-//                   C) 둘 다 구분선         → 받는 줄 경계 바로 안쪽(구분선은 줄 가운데 1/3에만 있음)에서 넘음
+//                   한 번만 꺾는다: 보낸 타일에서 BEND 떨어진 곳에서 세로로 내려가/올라가 받는 줄에서 직선으로 들어감
+//                   이때 받는 타일 왼쪽의 묶음 구분선 |은 화살표가 지나가므로 그 화면에서만 숨긴다
 //   협업 점선     : 위 타일 아래 가운데 → 아래 타일 위 가운데 (바로 붙은 같은 흐름끼리만)
 // ---------------------------------------------------------------------------
-const LINE = { TILE: 44, BEND: 14, LANE: 6, EDGE: 4, RADIUS: 6, HEAD: 8 };
+const LINE = { TILE: 44, BEND: 14, LANE: 6, RADIUS: 6, HEAD: 8 };
 
 function timelineLayout() {
   const body = $('swimlane-body');
@@ -639,6 +637,7 @@ function drawHandoffArrows(set) {
 
   // 2) 인계 (화살표)
   const lanes = {};
+  body.querySelectorAll('.cap-div.is-cut').forEach((d) => d.classList.remove('is-cut'));
   handoffEdges().forEach((e) => {
     if (!visible(e.from, e.day) || !visible(e.to, e.day + 1)) return;
     const A = cols[e.day], B = cols[e.day + 1];
@@ -648,20 +647,12 @@ function drawHandoffArrows(set) {
     const sx = A.C + half, sy = R1.Y;
     const tx = B.C - half, ty = R2.Y;
     const off = lanes[laneKey] * LINE.LANE;
-    const senderDiv = !!taskOf(e.from, e.day)?.link && visible(e.from, e.day + 1);
-    const recvDiv = midChain(e.to, e.day + 1);
     const color = STREAMS[e.stream].color;
     const end = [tx, ty];
     const dir = 'right';
-    let pts;
-    if (Math.abs(ty - sy) < 1) pts = [[sx, sy], end];
-    else if (!recvDiv) { const bx = sx + LINE.BEND + off; pts = [[sx, sy], [bx, sy], [bx, ty], end]; }
-    else if (!senderDiv) { const bx = tx - LINE.BEND - off; pts = [[sx, sy], [bx, sy], [bx, ty], end]; }
-    else {
-      const bx1 = sx + LINE.BEND + off, bx2 = tx - LINE.BEND - off;
-      const cy = sy < ty ? R2.T + LINE.EDGE + off / 2 : R2.B - LINE.EDGE - off / 2;
-      pts = [[sx, sy], [bx1, sy], [bx1, cy], [bx2, cy], [bx2, ty], end];
-    }
+    const bx = sx + LINE.BEND + off;
+    const pts = Math.abs(ty - sy) < 1 ? [[sx, sy], end] : [[sx, sy], [bx, sy], [bx, ty], end];
+    if (midChain(e.to, e.day + 1)) body.querySelector(`.cap-div[data-div="${e.to}-${e.day + 1}"]`)?.classList.add('is-cut');
     // 화살촉 길이만큼 선을 짧게
     const tail = pts.slice();
     const [ex, ey2] = end;
@@ -953,7 +944,7 @@ function renderTimeline() {
             const allDone = run.every((d) => isDone(`${m.id}_d${d}`));
             const color = allDone ? '#b8b5ad' : STREAMS[t.stream].color;
             out.push(`<div class="tl-cap ${minor ? 'is-minor' : ''}" aria-hidden="true" style="grid-row:1; grid-column:${run[0] + 2} / ${run[run.length - 1] + 3}; --rail:${color}"></div>`);
-            run.slice(1).forEach((d) => out.push(`<div class="cap-div" aria-hidden="true" style="grid-row:1; grid-column:${d + 2}; --rail:${color}"></div>`));
+            run.slice(1).forEach((d) => out.push(`<div class="cap-div" data-div="${m.id}-${d}" aria-hidden="true" style="grid-row:1; grid-column:${d + 2}; --rail:${color}"></div>`));
           }
           day += run.length;
         }
