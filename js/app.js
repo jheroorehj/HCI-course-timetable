@@ -6,6 +6,7 @@ import { createStore, TABLES } from './store.js';
 // ============================================================================
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const brk = (s) => esc(s).replace(/([·\/])/g, '$1\u200b');
 const safeUrl = (u) => (/^https?:\/\//i.test(String(u || '').trim()) ? String(u).trim() : null);
 const MAX_UPLOAD_MB = 50;
 const TOTAL_TASKS = Object.values(MEMBER_TASKS).reduce((n, t) => n + t.length, 0);
@@ -86,6 +87,13 @@ const meName = () => (state.me ? memberName(state.me) : '익명');
 const isLeader = () => !!getMember(state.me)?.leader;
 const hoStatus = (step) => state.handoffs[step]?.status || 'waiting';
 const isDone = (taskId) => !!state.checks[taskId]?.done;
+const chainEnd = (memberId, day) => {
+  const tasks = MEMBER_TASKS[memberId] || [];
+  let t = tasks.find((x) => x.day === day);
+  while (t && t.link) t = tasks.find((x) => x.day === t.day + 1);
+  return t;
+};
+const isLinkedFromPrev = (memberId, day) => !!(MEMBER_TASKS[memberId] || []).find((x) => x.day === day - 1 && x.link);
 
 // ============================================================================
 // Data sync
@@ -434,15 +442,21 @@ function taskCard(memberId, t, { compact = false } = {}) {
   const handoff = (t.handoffTo || t.handoffLabel)
     ? `<span class="inline-flex items-center gap-1">${icon('arrow', 'w-3 h-3')}${esc(t.handoffLabel || t.handoffTo.map(memberName).join(', '))}</span>` : '';
   const doneBy = done && c.by ? `<span class="inline-flex items-center gap-1" title="${esc(absTime(c.at))}">${icon('check', 'w-3 h-3')}${esc(c.by)}</span>` : '';
+  let chain = '';
+  if (t.link) {
+    const end = chainEnd(memberId, t.day);
+    const kind = end.day === DAYS.length - 1 ? '발표' : end.track === 'deadline' ? '마감' : (end.handoffTo || end.handoffLabel) ? '인계' : '';
+    chain = `<span class="chain-end inline-flex items-center gap-1" title="${esc(end.text)}까지 이어지는 업무">${icon('arrow', 'w-3 h-3')}${DAYS[end.day].label.split(' ')[0]}${kind ? ` ${kind}` : ''}</span>`;
+  }
   return `
     <div class="task ${done ? 'is-done' : ''} ${dim}">
       <span class="flex items-start gap-2">
         <label class="check-hit" title="${done ? '완료 취소' : '완료로 표시'}"><input type="checkbox" class="task-checkbox !m-0" data-task-member="${memberId}" data-task-day="${t.day}" ${done ? 'checked' : ''} aria-label="${esc(memberName(memberId))} ${DAYS[t.day].label} ${esc(t.text)}" /></label>
-        <span class="task-text" ${compact ? 'style="font-size:14px"' : ''}>${esc(t.text)}</span>
+        <span class="task-text" ${compact ? 'style="font-size:14px"' : ''}>${brk(t.text)}</span>
       </span>
       <span class="task-meta">
         <span class="inline-flex items-center gap-1.5">${trackDot(t.track, 6)}${tr.short}</span>
-        ${handoff}${doneBy}
+        ${chain || handoff}${doneBy}
       </span>
     </div>`;
 }
@@ -481,7 +495,7 @@ function renderTimeline() {
 
   $('gate-strip').innerHTML =
     `<div class="tl-sticky px-4 py-3 text-[12px] t-3 flex items-center">핵심 목표</div>` +
-    DAYS.map((d, i) => `<div class="tl-cell px-3 py-3 text-[12px] leading-snug t-2 flex items-start gap-1.5 ${i === ti ? 'is-today' : ''}"><span class="mt-1.5 inline-flex">${trackDot(d.track, 6)}</span><span>${esc(d.gate)}</span></div>`).join('');
+    DAYS.map((d, i) => `<div class="tl-cell px-3 py-3 text-[12px] leading-snug t-2 flex items-start gap-1.5 ${i === ti ? 'is-today' : ''}"><span class="mt-1.5 inline-flex">${trackDot(d.track, 6)}</span><span>${brk(d.gate)}</span></div>`).join('');
 
   $('swimlane-body').innerHTML = state.members.map((m) => {
     const tasks = MEMBER_TASKS[m.id] || [];
@@ -489,7 +503,14 @@ function renderTimeline() {
     if (state.filterMember && state.filterMember !== m.id) return '';
     return `<div class="grid-tl">
       <div class="tl-sticky px-4 py-3 flex flex-col justify-center">${memberInfo(m, done, tasks.length)}</div>
-      ${tasks.map((t) => `<div class="tl-cell flex ${t.day === ti ? 'is-today' : ''}">${taskCard(m.id, t)}</div>`).join('')}
+      ${tasks.map((t) => {
+        const fromPrev = isLinkedFromPrev(m.id, t.day);
+        const inChain = t.link || fromPrev;
+        const done = isDone(`${m.id}_d${t.day}`);
+        const cls = [t.day === ti ? 'is-today' : '', state.filterTrack && state.filterTrack !== t.track ? 'is-dim' : '', inChain ? 'chain' : '', t.link && !fromPrev ? 'chain-start' : '', !t.link && fromPrev ? 'chain-last' : '', done ? 'chain-done' : ''].join(' ');
+        const vars = inChain ? `style="${done ? '--rail: var(--accent);' : ''}${!t.link && t.track === 'deadline' && t.day !== DAYS.length - 1 ? '--end: var(--danger);' : ''}"` : '';
+        return `<div class="tl-cell flex ${cls}" ${vars}>${taskCard(m.id, t)}</div>`;
+      }).join('')}
     </div>`;
   }).join('');
 
