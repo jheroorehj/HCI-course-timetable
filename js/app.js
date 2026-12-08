@@ -950,13 +950,18 @@ async function resetOverride(key) {
 
 async function sendRequest(fields) {
   if (!requireMe() || !editsGuard()) return false;
-  const row = { kind: 'request', from_member: state.me, by: meName(), updated_at: new Date().toISOString(), hidden: false, ...fields };
+  // '팀원 전체'를 고르면 나를 뺀 모든 팀원에게 같은 요청을 한 건씩 넣는다 (각자 따로 체크·삭제)
+  const all = fields.member === '__all__';
+  const targets = all ? state.members.map((m) => m.id).filter((id) => id !== state.me) : [fields.member];
+  const base = { kind: 'request', from_member: state.me, by: meName(), updated_at: new Date().toISOString(), hidden: false, ...fields };
   try {
-    await state.store.insert('task_edits', { id: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())), ...row });
+    await Promise.all(targets.map((member, i) => state.store.insert('task_edits', {
+      id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${i}`, ...base, member,
+    })));
     await loadTable('task_edits');
     renderAll();
-    log(`요청 · ${memberName(row.member)} / ${DAYS[row.day].label} "${row.text}"`);
-    toast(`${memberName(row.member)}님 할 일에 추가했습니다.`);
+    log(`요청 · ${all ? '팀원 전체' : memberName(targets[0])} / ${DAYS[base.day].label} "${base.text}"`);
+    toast(all ? `팀원 ${targets.length}명의 할 일에 추가했습니다.` : `${memberName(targets[0])}님 할 일에 추가했습니다.`);
     return true;
   } catch (e) { toast(`보내기 실패: ${e.message}`); return false; }
 }
@@ -1046,10 +1051,10 @@ function openRequestModal({ member = null, day = null } = {}) {
   if (!requireMe()) return;
   state.lastFocus = document.activeElement;
   const ti = Math.min(Math.max(todayIndex(), 0), DAYS.length - 1);
-  $('req-member').innerHTML = state.members.map((m) => `<option value="${m.id}" ${m.id === (member || '') ? 'selected' : ''}>${esc(memberName(m.id))}${m.id === state.me ? ' (나)' : ''}</option>`).join('');
+  $('req-member').innerHTML = `<option value="__all__">팀원 전체 (나 제외)</option>` + state.members.map((m) => `<option value="${m.id}" ${m.id === (member || '') ? 'selected' : ''}>${esc(memberName(m.id))}${m.id === state.me ? ' (나)' : ''}</option>`).join('');
   $('req-day').innerHTML = DAYS.map((d, i) => `<option value="${i}" ${i === (day ?? ti) ? 'selected' : ''}>${d.label}</option>`).join('');
   $('req-form').reset();
-  if (member) $('req-member').value = member;
+  $('req-member').value = member || state.members.find((m) => m.id !== state.me)?.id || '';
   $('req-day').value = String(day ?? ti);
   const modal = $('req-modal');
   modal.classList.remove('hidden'); modal.classList.add('flex');
