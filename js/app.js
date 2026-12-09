@@ -1150,7 +1150,7 @@ function renderMentor() {
 
   $('mentor-tabs').innerHTML = `
     <button type="button" class="chip" data-mmode="me" aria-pressed="${mode === 'me'}">내 가능 시간</button>
-    ${isLeader() ? `<button type="button" class="chip" data-mmode="team" aria-pressed="${mode === 'team'}">팀 집계 <span class="count">${answered.length}/${state.members.length}</span></button>` : ''}`;
+    ${mentorVisible() ? `<button type="button" class="chip" data-mmode="team" aria-pressed="${mode === 'team'}">팀 집계 <span class="count">${answered.length}/${state.members.length}</span></button>` : ''}`;
 
   $('mentor-tools').innerHTML = mode === 'team' ? `
     <p class="text-[13px] t-2">칸마다 <span class="font-medium">가능 인원/전체</span>(대면 가능 + 비대면만)과 대면 가능 인원을 보여줍니다. 칸에 마우스를 올리면 사람별 응답이 나옵니다.</p>
@@ -1167,6 +1167,21 @@ function renderMentor() {
       <span class="ml-auto text-[12px] t-3"><span id="mentor-saved">${state.mentorSavedAt ? `저장됨 · ${state.mentorSavedAt}` : ''}</span></span>
     </div>
     <p class="text-[13px] t-2 mt-3">대면 ${counts.f} · 비대면만 ${counts.o} · 불가 ${counts.x} · <span class="${blank ? 'text-[var(--warn)]' : ''}">미응답 ${blank}</span></p>`;
+
+  // 팀 집계: 사람별 응답표 (누가 어느 칸을 골랐는지 한눈에)
+  const cols = MENTOR_DAYS.flatMap((d) => Object.values(d.groups).flat().map(([code, from, to]) => ({ id: `${d.id}-${code}`, code, from, to, day: d.label })));
+  $('mentor-people').innerHTML = mode !== 'team' ? '' : `
+    <h3 class="text-[14px] font-bold mb-2">사람별 응답</h3>
+    <table class="m-people">
+      <thead><tr><th></th>${cols.map((c) => `<th title="${c.day} ${c.code} ${c.from}–${c.to}">${c.code}<br><span class="num">${c.from === '수업 후' ? '수업후' : c.from}</span></th>`).join('')}</tr></thead>
+      <tbody>${state.members.map((m) => {
+        const sl = state.mentoring[m.id]?.slots || {};
+        return `<tr><th class="m-who">${esc(memberName(m.id))}${m.id === state.me ? ' <span class="t-3 font-normal">(나)</span>' : ''}</th>${cols.map((c) => {
+          const v = sl[c.id];
+          return `<td class="m-${v || 'none'}" title="${esc(memberName(m.id))} · ${c.code} ${c.from}–${c.to}: ${v ? MENTOR_STATES[v].label : '미응답'}">${v ? MENTOR_STATES[v].short : '·'}</td>`;
+        }).join('')}</tr>`;
+      }).join('')}</tbody>
+    </table>`;
 
   $('mentor-grid').innerHTML = MENTOR_DAYS.map((d) => `
     <div class="m-day">

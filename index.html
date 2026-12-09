@@ -229,12 +229,20 @@
     .m-b-f[aria-pressed="true"] { background: color-mix(in srgb, var(--ok) 16%, #fff); border-color: var(--ok); color: var(--ok); }
     .m-b-o[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
     .m-b-x[aria-pressed="true"] { background: #ecebe6; border-color: var(--text-3); }
-    .m-team { cursor: default; grid-template-rows: auto auto auto; height: 64px; }
+    .m-team { cursor: default; grid-template-rows: auto auto auto; height: auto; min-height: 64px; }
     .m-count { grid-row: 1; grid-column: 2; font-size: 12px; font-weight: 700; }
     .m-sub { grid-column: 1 / -1; font-size: 11px; color: var(--text-3); }
     .m-team.m-all { background: color-mix(in srgb, var(--ok) 22%, #fff); border-color: var(--ok); }
     .m-team.m-most { background: color-mix(in srgb, var(--ok) 10%, #fff); border-color: color-mix(in srgb, var(--ok) 50%, #fff); }
     .m-team.m-none { border-style: dashed; }
+    .m-people { border-collapse: separate; border-spacing: 4px; font-size: 12px; }
+    .m-people th { font-weight: 500; color: var(--text-3); white-space: nowrap; padding: 0 4px; }
+    .m-people th.m-who { text-align: left; color: var(--text); font-weight: 700; font-size: 13px; padding-right: 12px; }
+    .m-people td { width: 52px; height: 30px; text-align: center; border-radius: 6px; font-weight: 700; }
+    .m-people td.m-f { background: color-mix(in srgb, var(--ok) 16%, #fff); color: var(--ok); }
+    .m-people td.m-o { background: var(--accent-soft); color: var(--accent); }
+    .m-people td.m-x { background: #ecebe6; color: var(--text-3); }
+    .m-people td.m-none { border: 1.5px dashed var(--line-strong); color: var(--text-3); }
     /* 추가 요청 표시: 기본 업무 타일 옆 +N, 기본 업무가 없는 날은 점선 타일 */
     .req-badge { position: absolute; left: calc(50% + 14px); top: calc(50% - 30px); z-index: 2; min-width: 22px; height: 20px; padding: 0 5px;
       display: inline-grid; place-items: center; border-radius: 999px; font-size: 11px; font-weight: 700; color: #fff; background: var(--text); cursor: pointer;
@@ -424,13 +432,13 @@
     <section id="sec-mentor" aria-labelledby="mentor-title" class="panel hidden">
       <div class="panel-head">
         <div>
-          <h2 id="mentor-title" class="panel-title">이번 주 멘토링 가능 시간 <span id="mentor-preview-tag" class="tag align-middle ml-1">팀장만 보임 · 미리보기</span></h2>
+          <h2 id="mentor-title" class="panel-title">목요일 멘토링 가능 시간 <span id="mentor-preview-tag" class="tag align-middle ml-1">팀장만 보임 · 미리보기</span></h2>
           <p class="panel-desc">브러시를 고르고 칸을 누르거나 드래그하세요. 같은 상태 칸에서 시작하면 지워집니다. 요일·A/B 이름을 누르면 그 줄 전체가 칠해집니다. 대면 가능은 비대면도 가능으로 계산됩니다.</p>
         </div>
         <div id="mentor-tabs" class="flex gap-2" role="group" aria-label="보기"></div>
       </div>
       <div class="px-6 pb-4" id="mentor-tools"></div>
-      <div class="px-6 pb-6 overflow-x-auto scroll-x"><div id="mentor-grid" class="space-y-3 min-w-[720px]"></div></div>
+      <div class="px-6 pb-6 overflow-x-auto scroll-x"><div id="mentor-grid" class="space-y-3 min-w-[720px]"></div><div id="mentor-people" class="mt-6"></div></div>
     </section>
 
     <section id="sec-me" aria-labelledby="me-title" class="panel">
