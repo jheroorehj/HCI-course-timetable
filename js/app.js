@@ -1122,7 +1122,7 @@ function mentorCell(id, code, from, to, mode) {
     const level = any === n ? 'all' : any >= Math.ceil(n * 0.7) ? 'most' : any ? 'some' : 'none';
     const who = state.members.map((m) => { const v = state.mentoring[m.id]?.slots?.[id]; return `${memberName(m.id)}: ${v ? MENTOR_STATES[v].label : '미응답'}`; }).join('\n');
     return `<div class="m-cell m-team m-${level}" title="${esc(`${code} ${from}–${to}\n${who}`)}">
-      <span class="m-code">${code}</span><span class="m-time num">${from}</span>
+      <span class="m-code">${code}</span><span class="m-time num">${from === '수업 후' ? `수업후~${to}` : from}</span>
       <span class="m-count num">${any}/${n}</span><span class="m-sub">대면 ${f}</span>
       ${answered < n ? '' : ''}
     </div>`;
@@ -1130,7 +1130,7 @@ function mentorCell(id, code, from, to, mode) {
   const v = myMentor()[id];
   return `<button type="button" class="m-cell m-${v || 'none'}" data-mslot="${id}" aria-pressed="${!!v}"
       aria-label="${code} ${from}부터 ${to}까지, ${v ? MENTOR_STATES[v].label : '미응답'}">
-      <span class="m-code">${code}</span><span class="m-time num">${from}</span>
+      <span class="m-code">${code}</span><span class="m-time num" title="${from}–${to}">${from === '수업 후' ? `수업후~${to}` : from}</span>
       <span class="m-state">${v ? MENTOR_STATES[v].short : '·'}</span>
     </button>`;
 }
@@ -1143,9 +1143,9 @@ function renderMentor() {
   const mode = state.mentorMode;
   const mine = myMentor();
   const counts = { f: 0, o: 0, x: 0 };
-  Object.values(mine).forEach((v) => { if (counts[v] != null) counts[v]++; });
+  MENTOR_SLOT_IDS.forEach((id) => { const v = mine[id]; if (counts[v] != null) counts[v]++; }); // 지금 시간표에 있는 칸만 센다
   const blank = MENTOR_SLOT_IDS.length - counts.f - counts.o - counts.x;
-  const answered = state.members.filter((m) => Object.keys(state.mentoring[m.id]?.slots || {}).length);
+  const answered = state.members.filter((m) => MENTOR_SLOT_IDS.some((id) => state.mentoring[m.id]?.slots?.[id]));
 
   $('mentor-tabs').innerHTML = `
     <button type="button" class="chip" data-mmode="me" aria-pressed="${mode === 'me'}">내 가능 시간</button>
