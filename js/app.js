@@ -1140,6 +1140,7 @@ function renderMentor() {
   if (!sec) return;
   sec.classList.toggle('hidden', !mentorVisible());
   if (!mentorVisible()) return;
+  $('mentor-preview-tag')?.classList.toggle('hidden', MENTOR_OPEN_TO_ALL);
   const mode = state.mentorMode;
   const mine = myMentor();
   const counts = { f: 0, o: 0, x: 0 };
