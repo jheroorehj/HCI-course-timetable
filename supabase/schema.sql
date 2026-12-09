@@ -145,3 +145,30 @@ begin
     alter publication supabase_realtime add table public.task_edits;
   end if;
 end $$;
+
+-- 멘토링 가능 시간 (팀원 1명당 1행, slots = { "tue-4B": "f" | "o" | "x" })
+--   f = 대면 가능(비대면도 가능), o = 비대면만, x = 불가
+create table if not exists public.mentoring (
+  member     text primary key,
+  slots      jsonb not null default '{}'::jsonb,
+  by         text,
+  updated_at timestamptz not null default now()
+);
+
+grant select, insert, update, delete on public.mentoring to anon, authenticated;
+
+alter table public.mentoring enable row level security;
+drop policy if exists "team read" on public.mentoring;
+drop policy if exists "team write" on public.mentoring;
+create policy "team read"  on public.mentoring for select to anon, authenticated using (true);
+create policy "team write" on public.mentoring for all    to anon, authenticated using (true) with check (true);
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'mentoring'
+  ) then
+    alter publication supabase_realtime add table public.mentoring;
+  end if;
+end $$;

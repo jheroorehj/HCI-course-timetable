@@ -203,6 +203,38 @@
     #swimlane-body .tl-cell { display: flex; align-items: center; justify-content: center; padding: 10px 4px; }
     details > summary::-webkit-details-marker { display: none; }
     #lib-list > li { border-bottom: 1px solid var(--line); }
+    /* 멘토링 가능 시간 */
+    .m-day { display: grid; grid-template-columns: 44px 1fr; gap: 12px; align-items: stretch; padding: 12px 0; border-top: 1px solid var(--line); }
+    .m-day:first-child { border-top: 0; }
+    .m-day-label, .m-group-label { display: grid; place-items: center; border-radius: 10px; font-weight: 700; background: var(--raised); color: var(--text); }
+    .m-day-label { font-size: 16px; }
+    .m-group-label { width: 32px; font-size: 13px; color: var(--text-2); }
+    button.m-day-label, button.m-group-label { cursor: pointer; }
+    button.m-day-label:hover, button.m-group-label:hover { background: #e7e5df; }
+    .m-groups { display: grid; gap: 8px; }
+    .m-group { display: grid; grid-template-columns: 32px 1fr; gap: 8px; }
+    .m-cells { display: flex; flex-wrap: wrap; gap: 6px; }
+    .m-cell { width: 76px; height: 56px; border-radius: 10px; border: 1.5px solid var(--line-strong); background: var(--card);
+      display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto; align-content: center; padding: 4px 8px; text-align: left;
+      user-select: none; touch-action: none; cursor: pointer; transition: background-color .1s var(--ease), border-color .1s var(--ease); }
+    .m-code { font-size: 11px; font-weight: 700; color: var(--text-3); }
+    .m-time { grid-column: 1 / -1; font-size: 13px; font-weight: 500; }
+    .m-state { grid-row: 1; grid-column: 2; font-size: 11px; font-weight: 700; }
+    .m-cell.m-none { border-style: dashed; }
+    .m-cell.m-f { background: color-mix(in srgb, var(--ok) 16%, #fff); border-color: var(--ok); color: var(--ok); }
+    .m-cell.m-o { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 60%, #fff); color: var(--accent); }
+    .m-cell.m-x { background: #ecebe6; border-color: transparent; color: var(--text-3); }
+    .m-cell.m-x .m-time { text-decoration: line-through; }
+    .m-cell.m-f .m-time, .m-cell.m-o .m-time { color: var(--text); }
+    .m-b-f[aria-pressed="true"] { background: color-mix(in srgb, var(--ok) 16%, #fff); border-color: var(--ok); color: var(--ok); }
+    .m-b-o[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+    .m-b-x[aria-pressed="true"] { background: #ecebe6; border-color: var(--text-3); }
+    .m-team { cursor: default; grid-template-rows: auto auto auto; height: 64px; }
+    .m-count { grid-row: 1; grid-column: 2; font-size: 12px; font-weight: 700; }
+    .m-sub { grid-column: 1 / -1; font-size: 11px; color: var(--text-3); }
+    .m-team.m-all { background: color-mix(in srgb, var(--ok) 22%, #fff); border-color: var(--ok); }
+    .m-team.m-most { background: color-mix(in srgb, var(--ok) 10%, #fff); border-color: color-mix(in srgb, var(--ok) 50%, #fff); }
+    .m-team.m-none { border-style: dashed; }
     /* 추가 요청 표시: 기본 업무 타일 옆 +N, 기본 업무가 없는 날은 점선 타일 */
     .req-badge { position: absolute; left: calc(50% + 14px); top: calc(50% - 30px); z-index: 2; min-width: 22px; height: 20px; padding: 0 5px;
       display: inline-grid; place-items: center; border-radius: 999px; font-size: 11px; font-weight: 700; color: #fff; background: var(--text); cursor: pointer;
@@ -388,6 +420,19 @@
     </div>
 
     <!-- My work -->
+    <!-- 멘토링 가능 시간 (지금은 팀장만 보임) -->
+    <section id="sec-mentor" aria-labelledby="mentor-title" class="panel hidden">
+      <div class="panel-head">
+        <div>
+          <h2 id="mentor-title" class="panel-title">이번 주 멘토링 가능 시간 <span class="tag align-middle ml-1">팀장만 보임 · 미리보기</span></h2>
+          <p class="panel-desc">브러시를 고르고 칸을 누르거나 드래그하세요. 같은 상태 칸에서 시작하면 지워집니다. 요일·A/B 이름을 누르면 그 줄 전체가 칠해집니다. 대면 가능은 비대면도 가능으로 계산됩니다.</p>
+        </div>
+        <div id="mentor-tabs" class="flex gap-2" role="group" aria-label="보기"></div>
+      </div>
+      <div class="px-6 pb-4" id="mentor-tools"></div>
+      <div class="px-6 pb-6 overflow-x-auto scroll-x"><div id="mentor-grid" class="space-y-3 min-w-[720px]"></div></div>
+    </section>
+
     <section id="sec-me" aria-labelledby="me-title" class="panel">
       <div class="panel-head">
         <div>

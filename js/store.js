@@ -10,6 +10,7 @@ export const TABLES = {
   comments: { key: 'id' },
   activity: { key: 'id' },
   task_edits: { key: 'id' },
+  mentoring: { key: 'member' },
 };
 
 export const BUCKET = 'deliverables';

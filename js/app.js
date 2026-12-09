@@ -1,4 +1,4 @@
-import { PROJECT, TRACKS, STREAMS, DAYS, DEFAULT_MEMBERS, MEMBER_TASKS, HANDOFFS, HANDOFF_STATUS, TASK_DETAILS } from './data.js?v=__BUILD__';
+import { PROJECT, TRACKS, STREAMS, DAYS, DEFAULT_MEMBERS, MEMBER_TASKS, HANDOFFS, HANDOFF_STATUS, TASK_DETAILS, MENTOR_DAYS, MENTOR_SLOT_IDS, MENTOR_OPEN_TO_ALL } from './data.js?v=__BUILD__';
 import { createStore, TABLES } from './store.js?v=__BUILD__';
 
 // ============================================================================
@@ -84,7 +84,11 @@ const state = {
   requests: [],      // 추가 요청 (task_edits kind=request)
   overrides: {},     // 팀장 수정 (task_edits kind=override)
   editsReady: true,  // task_edits 테이블 사용 가능 여부
-  editing: null,     // 상세 패널에서 수정 중인 업무 키   // 카드를 눌러 관련 업무만 보는 중인 'm0-2' 형태의 키
+  editing: null,     // 상세 패널에서 수정 중인 업무 키
+  mentoring: {},     // 멘토링 가능 시간 { 멤버: { slots } }
+  mentorReady: true, // mentoring 테이블 사용 가능 여부
+  mentorMode: 'me',  // 'me' | 'team'
+  mentorBrush: 'f',  // 칠할 상태   // 카드를 눌러 관련 업무만 보는 중인 'm0-2' 형태의 키
   mobileDay: Math.min(Math.max(todayIndex(), 0), DAYS.length - 1),
   libFilter: 'all',
   openStep: null,
@@ -150,6 +154,9 @@ async function loadTable(table) {
       break;
     case 'task_edits':
       applyEdits(rows);
+      break;
+    case 'mentoring':
+      state.mentoring = Object.fromEntries(rows.map((r) => [r.member, { ...r, slots: typeof r.slots === 'string' ? JSON.parse(r.slots) : (r.slots || {}) }]));
       break;
   }
 }
@@ -1066,6 +1073,136 @@ function closeRequestModal() {
   state.lastFocus?.focus?.();
 }
 
+// ---------------------------------------------------------------------------
+// 멘토링 가능 시간 (Supabase mentoring 테이블, 팀원 1명당 1행)
+//   상태: f = 대면 가능(비대면도 가능), o = 비대면만, x = 불가, 없음 = 미응답
+//   입력: 브러시를 고르고 칸을 누르거나 드래그해서 칠한다. 같은 상태 칸에서 시작하면 지우기(토글)
+//         요일·A/B 줄 이름을 누르면 그 줄 전체를 칠한다. "남은 칸 모두"로 미응답 칸을 한 번에 채운다
+// ---------------------------------------------------------------------------
+const MENTOR_STATES = {
+  f: { label: '대면 가능', short: '대면', note: '비대면도 가능' },
+  o: { label: '비대면만', short: '비대면', note: '' },
+  x: { label: '불가', short: '불가', note: '' },
+};
+const mentorVisible = () => MENTOR_OPEN_TO_ALL || isLeader();
+const myMentor = () => state.mentoring[state.me]?.slots || {};
+
+function setMentorSlots(updates) {
+  if (!requireMe()) return;
+  const cur = { ...myMentor() };
+  Object.entries(updates).forEach(([id, v]) => { if (v) cur[id] = v; else delete cur[id]; });
+  state.mentoring[state.me] = { member: state.me, slots: cur, by: meName() };
+  renderMentor();
+  clearTimeout(setMentorSlots._t);
+  setMentorSlots._t = setTimeout(saveMentor, 500); // 드래그 중에는 모았다가 한 번에 저장
+}
+
+async function saveMentor() {
+  if (!state.mentorReady) {
+    toast('공유 서버에 멘토링 저장소가 아직 없습니다. 팀장이 Supabase에서 supabase/task_edits.sql을 실행하면 저장됩니다.', 6000);
+    return;
+  }
+  const row = { member: state.me, slots: myMentor(), by: meName(), updated_at: new Date().toISOString() };
+  try {
+    await state.store.upsert('mentoring', row);
+    state.mentorSavedAt = new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
+    const el = $('mentor-saved'); // 팀 집계 보기에서는 없음
+    if (el) el.textContent = `저장됨 · ${state.mentorSavedAt}`;
+  } catch (e) { toast(`저장 실패: ${e.message}`); }
+}
+
+// 칸 하나
+function mentorCell(id, code, from, to, mode) {
+  if (mode === 'team') {
+    const votes = state.members.map((m) => state.mentoring[m.id]?.slots?.[id]);
+    const f = votes.filter((v) => v === 'f').length;
+    const any = votes.filter((v) => v === 'f' || v === 'o').length;
+    const n = state.members.length;
+    const answered = state.members.filter((m) => Object.keys(state.mentoring[m.id]?.slots || {}).length).length;
+    const level = any === n ? 'all' : any >= Math.ceil(n * 0.7) ? 'most' : any ? 'some' : 'none';
+    const who = state.members.map((m) => { const v = state.mentoring[m.id]?.slots?.[id]; return `${memberName(m.id)}: ${v ? MENTOR_STATES[v].label : '미응답'}`; }).join('\n');
+    return `<div class="m-cell m-team m-${level}" title="${esc(`${code} ${from}–${to}\n${who}`)}">
+      <span class="m-code">${code}</span><span class="m-time num">${from}</span>
+      <span class="m-count num">${any}/${n}</span><span class="m-sub">대면 ${f}</span>
+      ${answered < n ? '' : ''}
+    </div>`;
+  }
+  const v = myMentor()[id];
+  return `<button type="button" class="m-cell m-${v || 'none'}" data-mslot="${id}" aria-pressed="${!!v}"
+      aria-label="${code} ${from}부터 ${to}까지, ${v ? MENTOR_STATES[v].label : '미응답'}">
+      <span class="m-code">${code}</span><span class="m-time num">${from}</span>
+      <span class="m-state">${v ? MENTOR_STATES[v].short : '·'}</span>
+    </button>`;
+}
+
+function renderMentor() {
+  const sec = $('sec-mentor');
+  if (!sec) return;
+  sec.classList.toggle('hidden', !mentorVisible());
+  if (!mentorVisible()) return;
+  const mode = state.mentorMode;
+  const mine = myMentor();
+  const counts = { f: 0, o: 0, x: 0 };
+  Object.values(mine).forEach((v) => { if (counts[v] != null) counts[v]++; });
+  const blank = MENTOR_SLOT_IDS.length - counts.f - counts.o - counts.x;
+  const answered = state.members.filter((m) => Object.keys(state.mentoring[m.id]?.slots || {}).length);
+
+  $('mentor-tabs').innerHTML = `
+    <button type="button" class="chip" data-mmode="me" aria-pressed="${mode === 'me'}">내 가능 시간</button>
+    ${isLeader() ? `<button type="button" class="chip" data-mmode="team" aria-pressed="${mode === 'team'}">팀 집계 <span class="count">${answered.length}/${state.members.length}</span></button>` : ''}`;
+
+  $('mentor-tools').innerHTML = mode === 'team' ? `
+    <p class="text-[13px] t-2">칸마다 <span class="font-medium">가능 인원/전체</span>(대면 가능 + 비대면만)과 대면 가능 인원을 보여줍니다. 칸에 마우스를 올리면 사람별 응답이 나옵니다.</p>
+    <p class="text-[13px] t-3 mt-1">응답: ${answered.length ? esc(answered.map((m) => memberName(m.id)).join(', ')) : '아직 없음'}${answered.length < state.members.length ? ` · 미응답: ${esc(state.members.filter((m) => !answered.includes(m)).map((m) => memberName(m.id)).join(', '))}` : ''}</p>` : `
+    <div class="flex flex-wrap items-center gap-2">
+      <span class="text-[13px] t-3 w-10">브러시</span>
+      ${['f', 'o', 'x', ''].map((k) => `<button type="button" class="chip m-brush m-b-${k || 'none'}" data-mbrush="${k}" aria-pressed="${state.mentorBrush === k}">${k ? MENTOR_STATES[k].label : '지우기'}</button>`).join('')}
+    </div>
+    <div class="flex flex-wrap items-center gap-2 mt-2">
+      <span class="text-[13px] t-3 w-10">한 번에</span>
+      <button type="button" class="btn btn-secondary btn-sm" data-mfill="x">남은 칸 모두 불가</button>
+      <button type="button" class="btn btn-secondary btn-sm" data-mfill="f">남은 칸 모두 대면 가능</button>
+      <button type="button" class="btn btn-ghost btn-sm" data-mfill="clear">전체 지우기</button>
+      <span class="ml-auto text-[12px] t-3"><span id="mentor-saved">${state.mentorSavedAt ? `저장됨 · ${state.mentorSavedAt}` : ''}</span></span>
+    </div>
+    <p class="text-[13px] t-2 mt-3">대면 ${counts.f} · 비대면만 ${counts.o} · 불가 ${counts.x} · <span class="${blank ? 'text-[var(--warn)]' : ''}">미응답 ${blank}</span></p>`;
+
+  $('mentor-grid').innerHTML = MENTOR_DAYS.map((d) => `
+    <div class="m-day">
+      <${mode === 'me' ? `button type="button" data-mrow="${d.id}"` : 'div'} class="m-day-label" ${mode === 'me' ? `title="${d.label}요일 전체에 브러시 적용"` : ''}>${d.label}</${mode === 'me' ? 'button' : 'div'}>
+      <div class="m-groups">
+        ${Object.entries(d.groups).map(([g, slots]) => `
+          <div class="m-group">
+            <${mode === 'me' ? `button type="button" data-mrow="${d.id}:${g}"` : 'div'} class="m-group-label" ${mode === 'me' ? `title="${d.label} ${g} 줄 전체에 브러시 적용"` : ''}>${g}</${mode === 'me' ? 'button' : 'div'}>
+            <div class="m-cells">${slots.map(([code, from, to]) => mentorCell(`${d.id}-${code}`, code, from, to, mode)).join('')}</div>
+          </div>`).join('')}
+      </div>
+    </div>`).join('');
+}
+
+// 드래그 칠하기 (마우스·터치 공통: pointermove 위치의 칸을 찾아 칠함)
+function bindMentorDrag() {
+  let painting = null; // { value, seen:Set }
+  const paintAt = (x, y) => {
+    const el = document.elementFromPoint(x, y)?.closest?.('[data-mslot]');
+    if (!el || painting.seen.has(el.dataset.mslot)) return;
+    painting.seen.add(el.dataset.mslot);
+    setMentorSlots({ [el.dataset.mslot]: painting.value });
+  };
+  document.addEventListener('pointerdown', (e) => {
+    const el = e.target.closest?.('[data-mslot]');
+    if (!el || e.button > 0) return;
+    if (!requireMe()) return;
+    e.preventDefault();
+    const cur = myMentor()[el.dataset.mslot] || '';
+    // 브러시와 같은 상태 칸에서 시작하면 이번 드래그는 지우기
+    painting = { value: cur === state.mentorBrush ? '' : state.mentorBrush, seen: new Set() };
+    paintAt(e.clientX, e.clientY);
+  });
+  document.addEventListener('pointermove', (e) => { if (painting) paintAt(e.clientX, e.clientY); });
+  ['pointerup', 'pointercancel'].forEach((t) => document.addEventListener(t, () => { painting = null; }));
+}
+
 function memberInfo(m, done, total) {
   const name = m.id === state.me
     ? `<button type="button" data-action="my-panel" class="text-[14px] font-bold truncate underline decoration-dotted underline-offset-4 hover:text-[var(--accent)] cursor-pointer" title="내 과업 상세 보기">${esc(m.name || m.label)}</button>`
@@ -1551,6 +1688,7 @@ function closeTeamModal() {
 function renderAll() {
   renderHeader();
   renderMe();
+  renderMentor();
   renderFilters();
   renderTimeline();
   renderHandoffs();
@@ -1631,7 +1769,7 @@ function bindEvents() {
         return;
       }
     }
-    const el = e.target.closest('[data-filter-track],[data-filter-member],[data-mobile-day],[data-open-step],[data-set-status],[data-delete-item],[data-set-me],[data-lib-filter],[data-copy-link],[data-del-req],[data-action],#drawer-close,#drawer-backdrop,#me-btn,#me-modal-close,#reset-checks-btn,#team-btn,#team-modal-close,#team-cancel');
+    const el = e.target.closest('[data-filter-track],[data-filter-member],[data-mobile-day],[data-open-step],[data-set-status],[data-delete-item],[data-set-me],[data-lib-filter],[data-copy-link],[data-del-req],[data-mslot],[data-mmode],[data-mbrush],[data-mrow],[data-mfill],[data-action],#drawer-close,#drawer-backdrop,#me-btn,#me-modal-close,#reset-checks-btn,#team-btn,#team-modal-close,#team-cancel');
     if (!el) {
       if (e.target.id === 'me-modal' && (state.me || state.guest)) closeMeModal();
       if (e.target.id === 'team-modal') closeTeamModal();
@@ -1650,6 +1788,26 @@ function bindEvents() {
         const bt = BASE_TASKS[hm]?.find((x) => x.day === Number(hd));
         saveOverride(d.key, { hidden: true, text: bt?.text || '' }).then((ok) => { if (ok) { state.editing = null; state.focusCell = null; renderAll(); } });
       }
+    }
+    else if ('mslot' in d) {
+      if (e.detail === 0) { // 키보드(Enter/Space)로 누른 경우만. 마우스·터치는 pointerdown에서 처리
+        const cur = myMentor()[d.mslot] || '';
+        setMentorSlots({ [d.mslot]: cur === state.mentorBrush ? '' : state.mentorBrush });
+        requestAnimationFrame(() => document.querySelector(`[data-mslot="${d.mslot}"]`)?.focus());
+      }
+    }
+    else if ('mmode' in d) { state.mentorMode = d.mmode; renderMentor(); }
+    else if ('mbrush' in d) { state.mentorBrush = d.mbrush; renderMentor(); }
+    else if ('mrow' in d) {
+      const [dayId, g] = d.mrow.split(':');
+      const day = MENTOR_DAYS.find((x) => x.id === dayId);
+      const ids = Object.entries(day.groups).filter(([k]) => !g || k === g).flatMap(([, sl]) => sl.map(([code]) => `${dayId}-${code}`));
+      setMentorSlots(Object.fromEntries(ids.map((id) => [id, state.mentorBrush])));
+    }
+    else if ('mfill' in d) {
+      const mine = myMentor();
+      if (d.mfill === 'clear') { if (confirm('내 멘토링 선택을 모두 지울까요?')) setMentorSlots(Object.fromEntries(MENTOR_SLOT_IDS.map((id) => [id, '']))); }
+      else setMentorSlots(Object.fromEntries(MENTOR_SLOT_IDS.filter((id) => !mine[id]).map((id) => [id, d.mfill])));
     }
     else if (d.action === 'open-req') openRequestModal({ member: d.member || null, day: d.day != null && d.day !== '' ? Number(d.day) : null });
     else if (d.action === 'close-req') closeRequestModal();
@@ -1757,6 +1915,7 @@ function bindEvents() {
 // ============================================================================
 async function boot() {
   bindEvents();
+  bindMentorDrag();
   renderLibForm();
   renderAll(); // skeleton / defaults immediately
 
@@ -1767,9 +1926,10 @@ async function boot() {
 
   try {
     await Promise.all(Object.keys(TABLES).map((t) => loadTable(t).catch((e) => {
-      if (t !== 'task_edits') throw e;
-      state.editsReady = false; // 테이블이 아직 없으면 수정·요청 기능만 잠시 막는다
-      console.warn('task_edits 테이블 없음: supabase/task_edits.sql 실행 필요', e);
+      if (t === 'task_edits') state.editsReady = false; // 테이블이 아직 없으면 수정·요청 기능만 잠시 막는다
+      else if (t === 'mentoring') state.mentorReady = false;
+      else throw e;
+      console.warn(`${t} 테이블 없음: supabase/task_edits.sql 실행 필요`, e);
     })));
   } catch (e) {
     console.error(e);
